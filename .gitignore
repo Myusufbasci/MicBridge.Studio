@@ -1,0 +1,23 @@
+# Visual Studio and .NET build artifacts
+[Bb]in/
+[Oo]bj/
+[Tt]est[Rr]esults/
+.vs/
+*.user
+*.userosscache
+*.suo
+*.userprefs
+*.pidb
+*.booproj
+*.sln.docstates
+
+# Build logs and diagnostics
+*.log
+*.tmp
+
+# Sensitive configuration and local database
+appsettings.json
+micbridge.db
+*.db-shm
+*.db-wal
+DevExpress_License.txt
