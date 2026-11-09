@@ -9,4 +9,5 @@ public interface IAudioTrackRepository : IRepository<AudioTrack>
 {
     Task<List<AudioTrack>> GetAllWithDetailsAsync();
     Task<List<AudioTrack>> GetByCategoryAsync(int categoryId);
+    Task<AudioTrack?> GetByIdWithDetailsAsync(int id);
 }
