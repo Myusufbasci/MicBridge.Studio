@@ -18,6 +18,7 @@ public sealed class DuckingGainSampleProvider : ISampleProvider
     private readonly float _releaseStep;
     private volatile bool _muted;
     private float _duckingAmount = 0.5f;
+    private float _volume = 1f;
     private float _gain = 1f;
 
     /// <param name="source">Kazancı uygulanacak kaynak.</param>
@@ -53,12 +54,25 @@ public sealed class DuckingGainSampleProvider : ISampleProvider
         }
     }
 
+    /// <summary>Temel mikrofon kazancı (0..1); ducking ve susturma bunun üzerine uygulanır.</summary>
+    public float Volume
+    {
+        get => Volatile.Read(ref _volume);
+        set
+        {
+            if (float.IsNaN(value) || value < 0f || value > 1f)
+                throw new ArgumentOutOfRangeException(nameof(value), "Mikrofon seviyesi 0.0 ile 1.0 arasında olmalıdır.");
+
+            Volatile.Write(ref _volume, value);
+        }
+    }
+
     public float CurrentGain => _gain;
 
     public int Read(float[] buffer, int offset, int count)
     {
         int read = _source.Read(buffer, offset, count);
-        float target = _muted ? 0f : _duckingRequested() ? 1f - DuckingAmount : 1f;
+        float target = _muted ? 0f : Volume * (_duckingRequested() ? 1f - DuckingAmount : 1f);
 
         for (int i = offset; i < offset + read; i += _channels)
         {

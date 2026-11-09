@@ -1,4 +1,4 @@
-using DevExpress.XtraBars.Ribbon;
+using DevExpress.XtraEditors;
 using MicBridge.Core.Exceptions;
 using MicBridge.Core.Interfaces;
 
@@ -7,19 +7,23 @@ namespace MicBridge.UI.Forms;
 /// <summary>
 /// Stüdyo pencerelerinin ortak temeli: güvenli asenkron işlem çalıştırma ve kullanıcı bildirimleri.
 /// </summary>
-public class BaseStudioForm : RibbonForm, INotificationService
+public class BaseStudioForm : XtraForm, INotificationService
 {
     private readonly INotificationService _notifications;
 
     public BaseStudioForm()
     {
         _notifications = new XtraNotificationService(this);
+        IconOptions.Icon = AppIcon.Value;
     }
+
+    /// <summary>Uygulama simgesi; tüm pencereler aynı örneği paylaşır.</summary>
+    protected static readonly Lazy<Icon> AppIcon = new(() => Theme.StudioIcons.CreateAppIcon(32));
 
     /// <summary>
     /// İşlemi bekleme imleciyle çalıştırır; özel istisnaları Türkçe mesajıyla, diğerlerini genel bir hata olarak gösterir.
     /// </summary>
-    protected async Task RunSafeAsync(Func<Task> action)
+    public async Task RunSafeAsync(Func<Task> action)
     {
         UseWaitCursor = true;
         try

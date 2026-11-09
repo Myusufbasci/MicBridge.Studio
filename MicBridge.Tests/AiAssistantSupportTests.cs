@@ -9,7 +9,7 @@ using MicBridge.Core.Exceptions;
 using NAudio.Wave;
 using Xunit;
 
-/// <summary>AI asistanı sekmesinin yardımcı mantığı: preset adı benzersizliği, arama öğesi dönüşümü ve önizleme sesi.</summary>
+/// <summary>AI asistanı sekmesinin yardımcı mantığı: preset adı benzersizliği, arama öğesi dönüşümü ve kütüphaneden anlık çalma.</summary>
 public class AiAssistantSupportTests
 {
     [Fact]
@@ -54,44 +54,75 @@ public class AiAssistantSupportTests
     }
 
     [Fact]
-    public void Preview_WithMissingFile_ShouldThrowAndNotPlay()
+    public void PlayTrack_WithMissingFile_ShouldThrowAndNotPlay()
     {
         using var engine = new NAudioEngine(openDefaultOutput: false);
-        var track = new AudioTrack("Eksik", Path.Combine(Path.GetTempPath(), $"yok_{Guid.NewGuid():N}.wav"), 1, 1, AudioFormat.Wav, 1);
+        var track = new AudioTrack("Eksik", Path.Combine(Path.GetTempPath(), $"yok_{Guid.NewGuid():N}.wav"), 1, 1, AudioFormat.Wav, 1) { Id = 9 };
 
-        Assert.Throws<AudioFileNotFoundException>(() => engine.PlayPreview(track));
-        Assert.False(engine.IsPreviewPlaying);
+        Assert.Throws<AudioFileNotFoundException>(() => engine.PlayTrack(track));
+        Assert.False(engine.IsTrackPlaying(9));
     }
 
     [Fact]
-    public void Preview_ShouldPlayAndStopWithoutTouchingSlots()
+    public void PlayTrack_SeveralAtOnce_StopOneOrAll_WithoutTouchingFavorites()
     {
-        string folder = Path.Combine(Path.GetTempPath(), $"micbridge_prev_{Guid.NewGuid():N}");
+        string folder = Path.Combine(Path.GetTempPath(), $"micbridge_adhoc_{Guid.NewGuid():N}");
         Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, "ton.wav");
         try
         {
-            using (var writer = new WaveFileWriter(path, new WaveFormat(48000, 16, 1)))
-                writer.WriteSamples(Enumerable.Repeat(0.3f, 48000).ToArray(), 0, 48000);
-
             using var engine = new NAudioEngine(openDefaultOutput: false);
-            var track = new AudioTrack("Ton", path, 1, 94, AudioFormat.Wav, 1);
+            var first = new AudioTrack("Bir", WriteTone(folder, "bir.wav"), 1, 94, AudioFormat.Wav, 1) { Id = 1 };
+            var second = new AudioTrack("İki", WriteTone(folder, "iki.wav"), 1, 94, AudioFormat.Wav, 1) { Id = 2 };
 
-            engine.PlayPreview(track);
-            Assert.True(engine.IsPreviewPlaying);
+            engine.PlayTrack(first);
+            engine.PlayTrack(second);
+            Assert.True(engine.IsTrackPlaying(1));
+            Assert.True(engine.IsTrackPlaying(2));
             for (int slot = 1; slot <= NAudioEngine.SlotCount; slot++)
                 Assert.False(engine.IsSlotPlaying(slot));
 
-            // A second preview replaces the first one instead of layering.
-            engine.PlayPreview(track);
-            Assert.True(engine.IsPreviewPlaying);
+            // Replaying the same track restarts it rather than layering a second copy.
+            engine.PlayTrack(first);
+            engine.StopTrack(1);
+            Assert.False(engine.IsTrackPlaying(1));
+            Assert.True(engine.IsTrackPlaying(2));
 
-            engine.StopPreview();
-            Assert.False(engine.IsPreviewPlaying);
+            engine.StopAll();
+            Assert.False(engine.IsTrackPlaying(2));
         }
         finally
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    [Fact]
+    public void PlayTrack_BeyondVoiceLimit_ShouldReuseTheOldestVoice()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), $"micbridge_adhoc_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            using var engine = new NAudioEngine(openDefaultOutput: false);
+            string path = WriteTone(folder, "ton.wav");
+            for (int id = 1; id <= NAudioEngine.MaxTrackVoices + 1; id++)
+                engine.PlayTrack(new AudioTrack("Ton", path, 1, 94, AudioFormat.Wav, 1) { Id = id });
+
+            Assert.False(engine.IsTrackPlaying(1));
+            Assert.True(engine.IsTrackPlaying(2));
+            Assert.True(engine.IsTrackPlaying(NAudioEngine.MaxTrackVoices + 1));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static string WriteTone(string folder, string name)
+    {
+        string path = Path.Combine(folder, name);
+        using var writer = new WaveFileWriter(path, new WaveFormat(48000, 16, 1));
+        writer.WriteSamples(Enumerable.Repeat(0.3f, 48000).ToArray(), 0, 48000);
+        return path;
     }
 }

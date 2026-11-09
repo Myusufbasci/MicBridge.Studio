@@ -3,7 +3,7 @@ using MicBridge.Core.Entities;
 
 namespace MicBridge.UI.Forms;
 
-/// <summary>Kütüphaneden aranabilir listeyle (SearchLookUpEdit) slota atanacak sesi seçtirir.</summary>
+/// <summary>Kütüphaneden aranabilir listeyle (SearchLookUpEdit) favoriye atanacak sesi seçtirir.</summary>
 public class TrackPickerDialog : XtraForm
 {
     private readonly SearchLookUpEdit _lookup = new();
@@ -13,9 +13,9 @@ public class TrackPickerDialog : XtraForm
     /// <summary>Seçilen ses parçasının kimliği; seçim yapılmadıysa null.</summary>
     public int? SelectedTrackId => _lookup.EditValue is int id ? id : null;
 
-    public TrackPickerDialog(int slotNumber, IEnumerable<AudioTrack> tracks, int? currentTrackId)
+    public TrackPickerDialog(int slotNumber, IEnumerable<AudioTrack> tracks, int? currentTrackId, string okText = "Ata")
     {
-        Text = $"Slot {slotNumber} — Ses Ata";
+        Text = $"Favori {slotNumber} — Ses Ata";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
@@ -39,7 +39,7 @@ public class TrackPickerDialog : XtraForm
         _lookup.Properties.PopupView.DataSourceChanged += (_, _) => HideIdColumn();
         _lookup.Popup += (_, _) => HideIdColumn();
 
-        var ok = new SimpleButton { Text = "Ata", DialogResult = DialogResult.OK, Location = new Point(268, 84), Width = 85 };
+        var ok = new SimpleButton { Text = okText, DialogResult = DialogResult.OK, Location = new Point(268, 84), Width = 85 };
         var cancel = new SimpleButton { Text = "İptal", DialogResult = DialogResult.Cancel, Location = new Point(359, 84), Width = 85 };
         ok.Click += (_, _) =>
         {

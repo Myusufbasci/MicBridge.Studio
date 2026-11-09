@@ -1,30 +1,31 @@
 using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
+using MicBridge.Core.Entities;
 
 namespace MicBridge.UI.Forms;
 
-/// <summary>Seçili sesin atanacağı soundboard slotunu (1-32) seçtirir; dolu slotlar içeriğiyle listelenir.</summary>
+/// <summary>Seçili sesin atanacağı favoriyi (1-3) seçtirir; dolu favoriler içeriğiyle listelenir.</summary>
 public class SlotNumberDialog : XtraForm
 {
     private readonly ComboBoxEdit _slots = new();
 
-    /// <summary>Seçilen slot numarası (1-32).</summary>
+    /// <summary>Seçilen favori numarası (1-3).</summary>
     public int SlotNumber => Math.Max(_slots.SelectedIndex, 0) + 1;
 
     /// <param name="describeSlot">Slot doluysa içindeki sesin başlığını, boşsa null döndürür.</param>
     public SlotNumberDialog(string trackTitle, Func<int, string?> describeSlot)
     {
-        Text = "Slota Ata";
+        Text = "Favoriye Ata";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(440, 140);
 
         int firstFree = 0;
-        for (int n = 1; n <= 32; n++)
+        for (int n = 1; n <= SoundboardSlot.MaxSlotNumber; n++)
         {
             var current = describeSlot(n);
-            _slots.Properties.Items.Add(current == null ? $"Slot {n} — boş" : $"Slot {n} — {current}");
+            _slots.Properties.Items.Add(current == null ? $"Favori {n} — boş" : $"Favori {n} — {current}");
             if (current == null && firstFree == 0) firstFree = n;
         }
 
@@ -40,7 +41,7 @@ public class SlotNumberDialog : XtraForm
 
         var label = new LabelControl
         {
-            Text = $"'{trackTitle}' için slot seçin:",
+            Text = $"'{trackTitle}' için favori seçin:",
             Location = new Point(16, 16),
             AutoSizeMode = LabelAutoSizeMode.None,
             Size = new Size(408, 20)

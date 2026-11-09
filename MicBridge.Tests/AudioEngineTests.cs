@@ -210,7 +210,8 @@ public class AudioEngineTests
         Assert.Throws<InvalidAudioVolumeException>(() => engine.SetMasterVolume(1.5f));
         Assert.Throws<InvalidAudioVolumeException>(() => engine.SetMasterVolume(-0.1f));
         Assert.Throws<InvalidAudioVolumeException>(() => engine.DuckingAmount = 2f);
-        Assert.Throws<ArgumentOutOfRangeException>(() => engine.PlaySlot(33));
+        Assert.Throws<ArgumentOutOfRangeException>(() => engine.PlaySlot(4));
+        Assert.Throws<InvalidAudioVolumeException>(() => engine.MicrophoneVolume = 1.2f);
         Assert.False(engine.IsOutputActive);
     }
 
@@ -219,7 +220,7 @@ public class AudioEngineTests
     {
         using var engine = new NAudioEngine(openDefaultOutput: false);
         string missing = Path.Combine(Path.GetTempPath(), $"yok_{Guid.NewGuid():N}.wav");
-        var slot = new SoundboardSlot(3)
+        var slot = new SoundboardSlot(2)
         {
             AudioTrackId = 1,
             AudioTrack = new AudioTrack("Eksik", missing, 1, 1, AudioFormat.Wav, 1),
@@ -252,18 +253,63 @@ public class AudioEngineTests
             Assert.InRange(Peak(sound.AudioData), 0.4f, 0.6f);
 
             using var engine = new NAudioEngine(openDefaultOutput: false);
-            var slot = new SoundboardSlot(5)
+            var slot = new SoundboardSlot(3)
             {
                 AudioTrackId = 1,
                 AudioTrack = new AudioTrack("Ton", path, 0.5, 44, AudioFormat.Wav, 1),
                 Volume = 0.8f,
             };
             engine.LoadSlot(slot);
-            engine.PlaySlot(5);
-            Assert.True(engine.IsSlotPlaying(5));
+            engine.PlaySlot(3);
+            Assert.True(engine.IsSlotPlaying(3));
+            Assert.Equal(TimeSpan.Zero, engine.GetSlotPosition(3)); // nothing pulls audio offline
 
-            engine.StopSlot(5);
-            Assert.False(engine.IsSlotPlaying(5));
+            engine.StopSlot(3);
+            Assert.False(engine.IsSlotPlaying(3));
+            Assert.Equal(TimeSpan.Zero, engine.GetSlotPosition(3));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void DuckingGain_Volume_ScalesMicrophoneBeforeDucking()
+    {
+        bool ducking = false;
+        var gain = new DuckingGainSampleProvider(new ConstantSource { Value = 1f }, () => ducking) { Volume = 0.5f, DuckingAmount = 0.5f };
+        ReadSeconds(gain, 0.5);
+        Assert.Equal(0.5f, gain.CurrentGain, 3);
+
+        ducking = true;
+        ReadSeconds(gain, 0.1);
+        Assert.Equal(0.25f, gain.CurrentGain, 3);
+        Assert.Throws<ArgumentOutOfRangeException>(() => gain.Volume = -0.1f);
+    }
+
+    [Fact]
+    public void PeakSummary_ShouldNormaliseBucketsAndReportSampleRate()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), $"micbridge_peaks_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "iki_bolum.wav");
+        try
+        {
+            // First half loud (0.8), second half quiet (0.2): 44.1 kHz mono.
+            using (var writer = new WaveFileWriter(path, new WaveFormat(44100, 16, 1)))
+            {
+                writer.WriteSamples(Enumerable.Repeat(0.8f, 44100).ToArray(), 0, 44100);
+                writer.WriteSamples(Enumerable.Repeat(0.2f, 44100).ToArray(), 0, 44100);
+            }
+
+            var summary = AudioPeakSummary.Read(path, 10);
+
+            Assert.Equal(44100, summary.SampleRate);
+            Assert.Equal(10, summary.Peaks.Length);
+            Assert.Equal(1f, summary.Peaks[0], 2);
+            Assert.Equal(0.25f, summary.Peaks[^1], 2);
+            Assert.Throws<AudioDecodeException>(() => AudioPeakSummary.Read(Path.Combine(folder, "yok.wav"), 10));
         }
         finally
         {

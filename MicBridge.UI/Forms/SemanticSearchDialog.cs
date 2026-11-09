@@ -6,7 +6,7 @@ using MicBridge.Core.Enums;
 namespace MicBridge.UI.Forms;
 
 /// <summary>
-/// Doğal dille ses arar: kütüphaneyi Gemini'ye gönderir, seçilen sesi gerekçesiyle gösterir; hemen çalar veya slota atatır.
+/// Doğal dille ses arar: kütüphaneyi Gemini'ye gönderir, seçilen sesi gerekçesiyle gösterir; hemen çalar veya favoriye atatır.
 /// </summary>
 public class SemanticSearchDialog : BaseStudioForm
 {
@@ -22,15 +22,15 @@ public class SemanticSearchDialog : BaseStudioForm
     private readonly MemoEdit _reason = new() { Location = new Point(16, 160), Size = new Size(624, 70) };
     private readonly SimpleButton _play = new() { Text = "Çal", Width = 90, Enabled = false };
     private readonly SimpleButton _stop = new() { Text = "Durdur", Width = 90, Enabled = false };
-    private readonly SimpleButton _assign = new() { Text = "Slota Ata", Width = 110, Enabled = false };
+    private readonly SimpleButton _assign = new() { Text = "Favoriye Ata", Width = 120, Enabled = false };
     private CancellationTokenSource? _cts;
     private AudioTrack? _found;
 
-    /// <summary>"Slota Ata" ile kapatıldığında atanacak ses; aksi halde null.</summary>
+    /// <summary>"Favoriye Ata" ile kapatıldığında atanacak ses; aksi halde null.</summary>
     public AudioTrack? TrackToAssign { get; private set; }
 
     /// <param name="library">Kategori ve etiketleriyle yüklenmiş tüm ses parçaları.</param>
-    /// <param name="slots">Soundboard'un güncel slotları; bulunan ses bir slottaysa o slot çalınır.</param>
+    /// <param name="slots">Güncel favoriler; bulunan ses bir favorideyse o favori çalınır.</param>
     public SemanticSearchDialog(AppServices services, IReadOnlyList<AudioTrack> library, IReadOnlyList<SoundboardSlot> slots)
     {
         _services = services;
@@ -84,8 +84,8 @@ public class SemanticSearchDialog : BaseStudioForm
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         _cts?.Cancel();
-        // A preview must not keep sounding after the window that started it is gone.
-        _services.Engine.StopPreview();
+        // A sound started here must not keep playing after the window is gone.
+        StopPlayback();
         base.OnFormClosing(e);
     }
 
@@ -153,7 +153,7 @@ public class SemanticSearchDialog : BaseStudioForm
         var slot = SlotOf(_found);
         _match.Text = _found.Title;
         _details.Text = $"{_found.Category?.Name ?? "-"}  |  {string.Join(" ", _found.Tags.Select(t => "#" + t.Name))}  |  " +
-                        (slot == null ? "Slotta değil" : $"Slot {slot.SlotNumber}");
+                        (slot == null ? "Favoride değil" : $"Favori {slot.SlotNumber}");
     }
 
     private SoundboardSlot? SlotOf(AudioTrack track) => _slots.FirstOrDefault(s => s.AudioTrackId == track.Id);
@@ -167,15 +167,16 @@ public class SemanticSearchDialog : BaseStudioForm
             _services.Engine.PlaySlot(slot.SlotNumber);
         else
             // Decoding a whole file is too slow for the UI thread.
-            await Task.Run(() => _services.Engine.PlayPreview(track));
+            await Task.Run(() => _services.Engine.PlayTrack(track));
 
         _services.RunInBackground(s => s.Tracks.RecordPlayAsync(track.Id, "AI arama"));
     }
 
     private void StopPlayback()
     {
-        _services.Engine.StopPreview();
-        if (_found != null && SlotOf(_found) is { } slot)
+        if (_found == null) return;
+        _services.Engine.StopTrack(_found.Id);
+        if (SlotOf(_found) is { } slot)
             _services.Engine.StopSlot(slot.SlotNumber);
     }
 }

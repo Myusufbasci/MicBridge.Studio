@@ -42,9 +42,31 @@ public sealed class DataAccessTests : IAsyncLifetime
         await DbInitializer.InitializeAsync(ctx);
 
         Assert.Equal(4, await ctx.Categories.CountAsync());
-        Assert.Equal(32, await ctx.SoundboardSlots.CountAsync());
+        Assert.Equal(3, await ctx.SoundboardSlots.CountAsync());
         Assert.Equal(4, await ctx.VoicePresets.CountAsync());
         Assert.Equal(0, await ctx.AudioTracks.CountAsync());
+    }
+
+    [Fact]
+    public async Task Initialize_RemovesSlotsAboveThree_AndRestoresFavoriteHotkeys()
+    {
+        // An older database with the 32-slot grid: extra rows and a custom hotkey on favourite 2.
+        await using (var old = NewContext())
+        {
+            for (var n = 4; n <= 32; n++)
+                await old.Database.ExecuteSqlRawAsync(
+                    "INSERT INTO SoundboardSlots (SlotNumber, Volume, TriggersDucking, Loop, CreatedAt, IsActive) " +
+                    $"VALUES ({n}, 1.0, 0, 0, '2026-01-01 00:00:00', 1)");
+            await old.Database.ExecuteSqlRawAsync("UPDATE SoundboardSlots SET HotkeyChord = 'F5' WHERE SlotNumber = 2");
+            await old.Database.ExecuteSqlRawAsync("DELETE FROM SoundboardSlots WHERE SlotNumber = 3");
+        }
+
+        await using var ctx = NewContext();
+        await DbInitializer.InitializeAsync(ctx);
+
+        var slots = await ctx.SoundboardSlots.AsNoTracking().OrderBy(s => s.SlotNumber).ToListAsync();
+        Assert.Equal(new[] { 1, 2, 3 }, slots.Select(s => s.SlotNumber));
+        Assert.Equal(new[] { "Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3" }, slots.Select(s => s.HotkeyChord));
     }
 
     [Fact]
@@ -153,14 +175,14 @@ public sealed class DataAccessTests : IAsyncLifetime
     {
         await using (var ctx = NewContext())
         {
-            var slot = await ctx.SoundboardSlots.FirstAsync(s => s.SlotNumber == 5);
+            var slot = await ctx.SoundboardSlots.FirstAsync(s => s.SlotNumber == 2);
             slot.Volume = 0.35f;
             await ctx.SaveChangesAsync();
         }
 
         await using var check = NewContext();
-        var reloaded = await check.SoundboardSlots.AsNoTracking().FirstAsync(s => s.SlotNumber == 5);
+        var reloaded = await check.SoundboardSlots.AsNoTracking().FirstAsync(s => s.SlotNumber == 2);
         Assert.Equal(0.35f, reloaded.Volume);
-        Assert.Equal(1.0f, (await check.SoundboardSlots.AsNoTracking().FirstAsync(s => s.SlotNumber == 6)).Volume);
+        Assert.Equal(1.0f, (await check.SoundboardSlots.AsNoTracking().FirstAsync(s => s.SlotNumber == 3)).Volume);
     }
 }

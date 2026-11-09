@@ -3,24 +3,27 @@ namespace MicBridge.Core.Entities;
 using MicBridge.Core.Exceptions;
 
 /// <summary>
-/// 32 slotluk ses tahtası (Soundboard) matrisinde yer alan tek bir slotu temsil eder.
+/// Üç favori sesten birini (telefon uygulamasındaki 3 tuşun karşılığı) temsil eden soundboard slotu.
 /// </summary>
 public class SoundboardSlot : BaseEntity
 {
+    /// <summary>Favori slot sayısı; slot numaraları 1 ile bu değer arasındadır.</summary>
+    public const int MaxSlotNumber = 3;
+
     private int _slotNumber = 1;
     private string? _hotkeyChord;
     private float _volume = 1.0f;
 
     /// <summary>
-    /// Slot numarası (1 ile 32 arasında olmalıdır).
+    /// Slot numarası (1 ile <see cref="MaxSlotNumber"/> arasında olmalıdır).
     /// </summary>
     public int SlotNumber
     {
         get => _slotNumber;
         set
         {
-            if (value < 1 || value > 32)
-                throw new EntityValidationException("Slot numarası 1 ile 32 arasında olmalıdır.", nameof(SlotNumber));
+            if (value < 1 || value > MaxSlotNumber)
+                throw new EntityValidationException($"Favori numarası 1 ile {MaxSlotNumber} arasında olmalıdır.", nameof(SlotNumber));
 
             _slotNumber = value;
         }
@@ -90,6 +93,9 @@ public class SoundboardSlot : BaseEntity
         SlotNumber = slotNumber;
     }
 
+    /// <summary>Favorinin genel kısayol tuşu (örn. "Ctrl+Alt+1").</summary>
+    public static string DefaultHotkeyFor(int slotNumber) => $"Ctrl+Alt+{slotNumber}";
+
     public override string GetSummary() =>
-        $"Slot {SlotNumber}: {(IsAssigned ? (AudioTrack?.Title ?? $"Ses #{AudioTrackId}") : "Boş")} (Ses Seviyesi: %{Volume * 100:0})";
+        $"Favori {SlotNumber}: {(IsAssigned ? (AudioTrack?.Title ?? $"Ses #{AudioTrackId}") : "Boş")} (Ses Seviyesi: %{Volume * 100:0})";
 }

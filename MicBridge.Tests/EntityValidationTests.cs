@@ -165,8 +165,8 @@ public class EntityValidationTests
     [Fact]
     public void SoundboardSlot_ValidSlotNumber_ShouldSetSuccessfully()
     {
-        var slot = new SoundboardSlot { SlotNumber = 16 };
-        Assert.Equal(16, slot.SlotNumber);
+        var slot = new SoundboardSlot { SlotNumber = 2 };
+        Assert.Equal(2, slot.SlotNumber);
         Assert.False(slot.IsAssigned);
 
         slot.AudioTrackId = 42;
@@ -176,13 +176,25 @@ public class EntityValidationTests
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    [InlineData(33)]
+    [InlineData(4)]
+    [InlineData(32)]
     public void SoundboardSlot_InvalidSlotNumber_ShouldThrowEntityValidationException(int invalidSlot)
     {
         var slot = new SoundboardSlot();
 
         var ex = Assert.Throws<EntityValidationException>(() => slot.SlotNumber = invalidSlot);
         Assert.Equal(nameof(SoundboardSlot.SlotNumber), ex.PropertyName);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(SoundboardSlot.MaxSlotNumber)]
+    public void SoundboardSlot_FavoriteRange_IsOneToThree(int slotNumber)
+    {
+        Assert.Equal(3, SoundboardSlot.MaxSlotNumber);
+        var slot = new SoundboardSlot(slotNumber);
+        Assert.Equal(slotNumber, slot.SlotNumber);
+        Assert.Equal($"Ctrl+Alt+{slotNumber}", SoundboardSlot.DefaultHotkeyFor(slotNumber));
     }
 
     [Theory]

@@ -11,12 +11,14 @@ using NAudio.Wave.SampleProviders;
 /// <summary>
 /// NAudio tabanlı ses motoru. Sinyal yolu (tek ortak format: 48 kHz, float, stereo):
 /// mikrofon -> ses efekti zinciri (gate, EQ, pitch) -> ducking/mute kazancı -> giriş metresi -> mikser
-/// (+ 32 soundboard slotu) -> master ses -> limiter -> çıkış metresi -> WASAPI çıkış (sanal ses kablosu).
+/// (+ 3 favori slot ve kütüphaneden anlık çalınan sesler) -> master ses -> limiter -> çıkış metresi -> WASAPI çıkış (sanal ses kablosu).
 /// Olaylar (SlotStopped, EngineError) ses iş parçacığı dışında tetiklenir; arayüz kendi iş parçacığına aktarmalıdır.
 /// </summary>
 public sealed class NAudioEngine : IAudioEngineService
 {
-    public const int SlotCount = 32;
+    public const int SlotCount = SoundboardSlot.MaxSlotNumber;
+    /// <summary>Kütüphaneden aynı anda çalabilecek en fazla ses; dolunca en eski ses yer açar.</summary>
+    public const int MaxTrackVoices = 16;
     private const int OutputLatencyMs = 50;
     private const int VoiceMonitorIntervalMs = 30;
     private const int PitchFftSize = 2048;
@@ -34,8 +36,10 @@ public sealed class NAudioEngine : IAudioEngineService
 
     private readonly LoadedSlot?[] _slots = new LoadedSlot?[SlotCount + 1];
     private readonly SlotVoicePlayer?[] _voices = new SlotVoicePlayer?[SlotCount + 1];
-    // Preview voice for tracks that are not on a slot; kept out of _voices so ducking and slot events ignore it.
-    private SlotVoicePlayer? _preview;
+    // Library voices played without a favourite. Finished entries stay as a small decoded-sound cache until reused.
+    private readonly TrackVoice?[] _trackVoices = new TrackVoice?[MaxTrackVoices];
+    private readonly object _trackLock = new();
+    private long _trackOrder;
     private readonly object _deviceLock = new();
     private readonly object _errorLock = new();
     private readonly Timer _voiceMonitor;
@@ -48,6 +52,7 @@ public sealed class NAudioEngine : IAudioEngineService
     private volatile bool _disposed;
 
     private sealed record LoadedSlot(CachedSound Sound, float Volume, bool Loop, bool TriggersDucking);
+    private sealed record TrackVoice(int TrackId, SlotVoicePlayer Voice, CachedSound Sound, long Order);
 
     /// <param name="openDefaultOutput">false ise hiçbir ses aygıtı açılmaz (çevrimdışı testler için).</param>
     public NAudioEngine(bool openDefaultOutput = true)
@@ -102,6 +107,18 @@ public sealed class NAudioEngine : IAudioEngineService
     {
         get => _microphoneGain.Muted;
         set => _microphoneGain.Muted = value;
+    }
+
+    public float MicrophoneVolume
+    {
+        get => _microphoneGain.Volume;
+        set
+        {
+            if (float.IsNaN(value) || value < 0f || value > 1f)
+                throw new InvalidAudioVolumeException(value);
+
+            _microphoneGain.Volume = value;
+        }
     }
 
     public float DuckingAmount
@@ -160,24 +177,60 @@ public sealed class NAudioEngine : IAudioEngineService
         _mixer.AddMixerInput(voice);
     }
 
-    public void PlayPreview(AudioTrack track)
+    public void PlayTrack(AudioTrack track)
     {
         ArgumentNullException.ThrowIfNull(track);
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!File.Exists(track.FilePath))
             throw new AudioFileNotFoundException(track.FilePath);
 
+        // Decoding happens outside the lock; only the cheap voice swap is serialised.
         var sound = FindCachedSound(track.FilePath) ?? CachedSound.FromFile(track.FilePath);
-        var voice = new SlotVoicePlayer(0, sound, 1f, false, false);
+        // Library sounds duck the microphone like a favourite with ducking enabled.
+        var voice = new SlotVoicePlayer(0, sound, 1f, false, triggersDucking: true);
         voice.Play();
 
-        Interlocked.Exchange(ref _preview, voice)?.Stop();
+        TrackVoice? previous;
+        lock (_trackLock)
+        {
+            int index = PickTrackVoiceIndex(track.Id);
+            previous = _trackVoices[index];
+            Volatile.Write(ref _trackVoices[index], new TrackVoice(track.Id, voice, sound, ++_trackOrder));
+        }
+
+        IAudioPlayer? replaced = previous?.Voice;
+        replaced?.Stop();
         _mixer.AddMixerInput(voice);
     }
 
-    public void StopPreview() => Volatile.Read(ref _preview)?.Stop();
+    public void StopTrack(int audioTrackId)
+    {
+        for (int i = 0; i < MaxTrackVoices; i++)
+        {
+            var entry = Volatile.Read(ref _trackVoices[i]);
+            if (entry?.TrackId == audioTrackId)
+                entry.Voice.Stop();
+        }
+    }
 
-    public bool IsPreviewPlaying => Volatile.Read(ref _preview)?.IsPlaying == true;
+    public bool IsTrackPlaying(int audioTrackId)
+    {
+        for (int i = 0; i < MaxTrackVoices; i++)
+        {
+            var entry = Volatile.Read(ref _trackVoices[i]);
+            if (entry != null && entry.TrackId == audioTrackId && entry.Voice.IsPlaying)
+                return true;
+        }
+
+        return false;
+    }
+
+    public TimeSpan GetSlotPosition(int slotNumber)
+    {
+        ValidateSlotNumber(slotNumber);
+        var voice = Volatile.Read(ref _voices[slotNumber]);
+        return voice is { IsPlaying: true } ? TimeSpan.FromSeconds(voice.PositionSeconds) : TimeSpan.Zero;
+    }
 
     public void StopSlot(int slotNumber)
     {
@@ -194,7 +247,8 @@ public sealed class NAudioEngine : IAudioEngineService
             player?.Stop();
         }
 
-        StopPreview();
+        for (int i = 0; i < MaxTrackVoices; i++)
+            Volatile.Read(ref _trackVoices[i])?.Voice.Stop();
     }
 
     public bool IsSlotPlaying(int slotNumber)
@@ -380,7 +434,38 @@ public sealed class NAudioEngine : IAudioEngineService
                 return loaded.Sound;
         }
 
+        for (int i = 0; i < MaxTrackVoices; i++)
+        {
+            var entry = Volatile.Read(ref _trackVoices[i]);
+            if (entry != null && string.Equals(entry.Sound.SourcePath, path, StringComparison.OrdinalIgnoreCase))
+                return entry.Sound;
+        }
+
         return null;
+    }
+
+    // Same track first (restart), then an empty entry, then the oldest finished one, then the oldest still playing.
+    private int PickTrackVoiceIndex(int trackId)
+    {
+        int empty = -1, oldestFinished = -1, oldest = -1;
+        for (int i = 0; i < MaxTrackVoices; i++)
+        {
+            var entry = _trackVoices[i];
+            if (entry == null)
+            {
+                if (empty < 0) empty = i;
+                continue;
+            }
+
+            if (entry.TrackId == trackId)
+                return i;
+            if (!entry.Voice.IsPlaying && (oldestFinished < 0 || entry.Order < _trackVoices[oldestFinished]!.Order))
+                oldestFinished = i;
+            if (oldest < 0 || entry.Order < _trackVoices[oldest]!.Order)
+                oldest = i;
+        }
+
+        return empty >= 0 ? empty : oldestFinished >= 0 ? oldestFinished : oldest;
     }
 
     // Runs on the audio thread once per block: lock-free and allocation-free.
@@ -390,6 +475,13 @@ public sealed class NAudioEngine : IAudioEngineService
         {
             var voice = Volatile.Read(ref _voices[i]);
             if (voice != null && voice.TriggersDucking && voice.IsPlaying)
+                return true;
+        }
+
+        for (int i = 0; i < MaxTrackVoices; i++)
+        {
+            var entry = Volatile.Read(ref _trackVoices[i]);
+            if (entry != null && entry.Voice.TriggersDucking && entry.Voice.IsPlaying)
                 return true;
         }
 
@@ -432,6 +524,6 @@ public sealed class NAudioEngine : IAudioEngineService
     private static void ValidateSlotNumber(int slotNumber)
     {
         if (slotNumber < 1 || slotNumber > SlotCount)
-            throw new ArgumentOutOfRangeException(nameof(slotNumber), "Slot numarası 1 ile 32 arasında olmalıdır.");
+            throw new ArgumentOutOfRangeException(nameof(slotNumber), $"Favori numarası 1 ile {SlotCount} arasında olmalıdır.");
     }
 }

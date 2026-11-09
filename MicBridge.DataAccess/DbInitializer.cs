@@ -21,11 +21,7 @@ public static class DbInitializer
                 new Category("Komik", "Eğlenceli ve komik ses efektleri.", "smile"));
         }
 
-        if (!await ctx.SoundboardSlots.AnyAsync())
-        {
-            for (var n = 1; n <= 32; n++)
-                ctx.SoundboardSlots.Add(new SoundboardSlot(n) { Volume = 1.0f });
-        }
+        await EnsureFavoriteSlotsAsync(ctx);
 
         if (!await ctx.VoicePresets.AnyAsync())
         {
@@ -55,5 +51,24 @@ public static class DbInitializer
         }
 
         await ctx.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Tam olarak 3 favori slot bırakır: eski sürümlerin 32 slotluk ızgarasından kalan fazla satırları siler,
+    /// eksik slotları ekler ve her favoriye sabit genel kısayolunu (Ctrl+Alt+N) verir.
+    /// </summary>
+    private static async Task EnsureFavoriteSlotsAsync(AppDbContext ctx)
+    {
+        await ctx.SoundboardSlots.Where(s => s.SlotNumber > SoundboardSlot.MaxSlotNumber || s.SlotNumber < 1).ExecuteDeleteAsync();
+
+        var existing = await ctx.SoundboardSlots.ToDictionaryAsync(s => s.SlotNumber);
+        for (var n = 1; n <= SoundboardSlot.MaxSlotNumber; n++)
+        {
+            var hotkey = SoundboardSlot.DefaultHotkeyFor(n);
+            if (!existing.TryGetValue(n, out var slot))
+                ctx.SoundboardSlots.Add(new SoundboardSlot(n) { Volume = 1.0f, HotkeyChord = hotkey });
+            else if (slot.HotkeyChord != hotkey)
+                slot.HotkeyChord = hotkey;
+        }
     }
 }

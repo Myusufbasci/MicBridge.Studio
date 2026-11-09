@@ -5,7 +5,7 @@ using MicBridge.Core.Interfaces;
 
 namespace MicBridge.Business.Services;
 
-/// <summary>32 slotluk ses tahtasının atama, temizleme ve ayar işlemleri.</summary>
+/// <summary>Üç favori slotun atama, temizleme ve ayar işlemleri.</summary>
 public class SoundboardService : ISoundboardService
 {
     private readonly ISoundboardSlotRepository _slots;
@@ -97,7 +97,7 @@ public class SoundboardService : ISoundboardService
 
     private static void EnsureSlotNumber(int slotNumber)
     {
-        if (slotNumber < 1 || slotNumber > 32)
-            throw new EntityValidationException("Slot numarası 1 ile 32 arasında olmalıdır.", nameof(slotNumber));
+        if (slotNumber < 1 || slotNumber > SoundboardSlot.MaxSlotNumber)
+            throw new EntityValidationException($"Favori numarası 1 ile {SoundboardSlot.MaxSlotNumber} arasında olmalıdır.", nameof(slotNumber));
     }
 }

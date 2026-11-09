@@ -2,7 +2,7 @@
 
 MicBridge Studio; C# .NET 8 ve DevExpress WinForms teknolojileri kullanılarak N-Katmanlı mimari ve Nesne Yönelimli Programlama (OOP) prensipleri doğrultusunda geliştirilmiş profesyonel bir akıllı ses kartı, soundboard ve ses efekti yönetim sistemidir. 
 
-Sanal ses kablosu (Virtual Audio Cable) yönlendirmesi, 32 bağımsız slotlu soundboard matrisi, gerçek zamanlı mikrofon ducking desteği, SQLite tabanlı kütüphane yönetimi, DevExpress XtraReport raporlama araçları ve Google Gemini API destekli yapay zeka özellikleri tek bir stüdyo arayüzünde sunulmaktadır.
+Sanal ses kablosu (Virtual Audio Cable) yönlendirmesi, oyun içinden genel kısayollarla çalınan 3 favori ses, gerçek zamanlı mikrofon ducking desteği, SQLite tabanlı kütüphane yönetimi, DevExpress XtraReport raporlama araçları ve Google Gemini API destekli yapay zeka özellikleri iki pencerede sunulmaktadır: görev çubuğunun üstünde duran küçük **Deck** ve yönetim için **Stüdyo** penceresi.
 
 Geliştirici: [Ad Soyad]
 
@@ -10,11 +10,11 @@ Geliştirici: [Ad Soyad]
 
 ## Özellikler
 
-- **32 Bağımsız Slotlu Soundboard Matrisi:** 8 sütun x 4 satır düzeninde 32 butonluk kontrol paneli. Her slota özel ses atama, bağımsız ses seviyesi (gain), döngüsel çalma (loop), mikrofona ducking tetikleme, kısayol tuşu (hotkey) ve acil durdurma (panic button / tümünü durdur) desteği.
+- **3 Favori ve Deck Penceresi:** Telefon uygulamasındaki 3 tuşun karşılığı olan favoriler; her birinde ses seviyesi (gain), döngüsel çalma (loop) ve mikrofona ducking ayarı. Favoriler oyun odaktayken bile `Ctrl+Alt+1/2/3` ile, Deck penceresi `Ctrl+Shift+M` veya tepsi simgesine çift tıklamayla açılır (Windows `RegisterHotKey`; DLL enjeksiyonu veya grafik kancası yok). Deck gösterilirken oyunun odağını almaz. Kütüphanedeki her ses tek tıkla çalınır; "Tümünü Durdur" hepsini keser.
 - **Sanal Ses Kablosu Yönlendirmesi:** VB-Audio Virtual Cable ("CABLE Input") entegrasyonu ile mikrofon ve soundboard mikser çıkışı doğrudan Discord, OBS, Teams veya Skype gibi uygulamalara sanal mikrofon olarak aktarılır.
 - **Canlı Mikrofon İşleme & Ses Efektleri:** Windows WASAPI ile düşük gecikmeli mikrofon yakalama, gürültü kapısı (Noise Gate), 3-bant parametrik EQ (Low, Mid, High), perde kaydırma (Pitch Shift), tepe sınırlayıcı (Peak Limiter) ve canlı VU metreler.
 - **Akıllı Ducking:** Soundboard üzerinden bir efekt veya jingle çalındığında mikrofondan gelen ses düzeyini otomatik olarak kısarak yayındaki ses karmaşasını engeller.
-- **Kapsamlı Ses Kütüphanesi (CRUD):** WAV, MP3 ve FLAC formatındaki ses dosyalarını kütüphaneye ekleme, güncelleme, silme, kategorilendirme, çoklu etiketleme (tags), slota atamadan önce anında önizleme dinleme ve Excel'e dışa aktarma.
+- **Kapsamlı Ses Kütüphanesi (CRUD):** WAV, MP3 ve FLAC formatındaki ses dosyalarını kütüphaneye ekleme, güncelleme, silme, kategorilendirme, çoklu etiketleme (tags), tek tıkla dinleme, dalga formu önizlemesi ve Excel'e dışa aktarma.
 - **DevExpress Raporlama (XtraReport):** Kütüphane envanter dökümü ve ses çalma/kullanım istatistiklerini içeren profesyonel raporlar, baskı önizleme ve PDF formatında dışa aktarma desteği.
 - **Google Gemini Yapay Zeka Entegrasyonu (3 Senaryo):**
   1. *Akıllı Ses Efekti (Voice Preset) Üretimi:* Kullanıcının doğal dil talebinden (örn: "Beni eski bir askeri telsizden konuşan bir pilot gibi göster") uygun EQ, perde kaydırma ve gürültü kapısı parametrelerini otomatik türetir.
@@ -27,7 +27,7 @@ Geliştirici: [Ad Soyad]
 
 Uygulamanın arayüz görselleri aşağıda belirtilen konumlarda yer almaktadır:
 
-- **Ana Form & 32 Slot Soundboard Görünümü:** `docs/screenshots/01-ana-pencere-soundboard.png`
+- **Deck & Favoriler Görünümü:** `docs/screenshots/01-ana-pencere-soundboard.png`
 - **Kütüphane GridControl & Arama/Gruplama:** `docs/screenshots/02-kutuphane-grid.png`
 - **Gemini AI Ses Efekti (Preset) Üretim Penceresi:** `docs/screenshots/03-ai-preset-dialog.png`
 - **Doğal Dil ile Anlamsal Ses Arama (Semantic Search):** `docs/screenshots/04-ai-semantic-search.png`
@@ -114,14 +114,14 @@ MicBridge.Studio/
 ├── MicBridge.Core/          # Çekirdek Katman (Varlıklar, Arayüzler, DTO'lar, Numaralandırmalar, İstisnalar)
 ├── MicBridge.DataAccess/    # Veri Erişim Katmanı (AppDbContext, EF Core Konfigürasyonları, Migration, Repositories)
 ├── MicBridge.Business/      # İş Mantığı Katmanı (Servisler, NAudio Motoru & DSP Zinciri, Gemini AI Servisi)
-├── MicBridge.UI/            # Sunum Katmanı (DevExpress RibbonForm, XtraForm'lar, UserControl'ler, XtraReport'lar)
+├── MicBridge.UI/            # Sunum Katmanı (Deck ve Stüdyo XtraForm'ları, sayfalar, özel çizilen kontroller, XtraReport'lar)
 └── MicBridge.Tests/         # Test Katmanı (xUnit birim ve entegrasyon testleri)
 ```
 
 1. **`MicBridge.Core`:** Dış bağımlılığı bulunmayan temel katmandır. `BaseEntity` hiyerarşisi, `IRepository<T>`, `IService<T>`, `IAudioEngineService`, `IAiAssistantService`, `IAudioPlayer` arayüzleri, DTO modelleri ve `MicBridgeException` temelindeki özel istisnaları barındırır.
 2. **`MicBridge.DataAccess`:** Entity Framework Core Code-First yaklaşımıyla SQLite (`micbridge.db`) veritabanını yönetir. Tablo konfigürasyonları, kaskad silme kuralları, generic `Repository<T>` ve özelleşmiş veri depolarını içerir. `DbInitializer` sınıfı ilk açılışta veritabanını oluşturur ve varsayılan verileri tohumlar.
 3. **`MicBridge.Business`:** İş kuralları doğrulamaları, `BaseService<T>` CRUD akışı, `NAudioEngine` gerçek zamanlı ses mikseri ve filtre zinciri (Noise Gate, 3-Band EQ, Pitch Shift, Limiter, Ducking) ile `GeminiAiService` yapay zeka entegrasyonunu yürütür.
-4. **`MicBridge.UI`:** DevExpress RibbonControl, GridControl, TileControl, XtraReport bileşenleriyle oluşturulmuş modern Windows Forms arayüzüdür.
+4. **`MicBridge.UI`:** DevExpress AccordionControl, GridControl, TrackBarControl, ProgressBarControl ve XtraReport bileşenleriyle, tek bir mat siyah tema (`Theme/StudioTheme`) üzerine kurulmuş Windows Forms arayüzüdür.
 5. **`MicBridge.Tests`:** Ses motoru mantığı, veri erişimi, DTO eşlemeleri, OOP polimorfizmi ve AI servis yanıtlarını doğrulayan 126 adet birim test içerir.
 
 ---
@@ -135,10 +135,10 @@ Uygulama, Entity Framework Core Code-First yaklaşımıyla yönetilen SQLite ver
   - `AudioTracks`: Disk üzerindeki ses dosyaları, oynatma sayıları ve teknik metaveriler.
   - `Tags`: Sesleri sınıflandırmak ve aramak için kullanılan etiketler.
   - `AudioTrackTags`: `AudioTracks` ve `Tags` arasındaki çoka-çok (N-N) ilişki tablosu.
-  - `SoundboardSlots`: 32 slotluk matris durumu, atanan sesler, ses seviyeleri, kısayol tuşları ve döngü bayrakları.
+  - `SoundboardSlots`: 3 favori slotun durumu, atanan sesler, ses seviyeleri, kısayol tuşları ve döngü bayrakları.
   - `VoicePresets`: Mikrofon ses efekt parametreleri (EQ, Pitch, Gate, Limiter).
   - `ActivityLogs`: Ses çalma, durdurma, CRUD ve yapay zeka işlemlerinin denetim günlüğü.
-- **Otomatik Tohumlama (Seed Data):** Veritabanı ilk kez oluşturulduğunda varsayılan kategoriler ("Oyun Efektleri", "Reaksiyonlar", "Enstrümantal", "Komik"), 32 boş slot, hazır ses presetleri ("Doğal Ses", "Radyo Spikeri", "Robot", "Canavar") ve temel etiketler sisteme otomatik yüklenir.
+- **Otomatik Tohumlama (Seed Data):** Veritabanı ilk kez oluşturulduğunda varsayılan kategoriler ("Oyun Efektleri", "Reaksiyonlar", "Enstrümantal", "Komik"), 3 boş favori slot (eski sürümlerden kalan fazla slotlar açılışta silinir), hazır ses presetleri ("Doğal Ses", "Radyo Spikeri", "Robot", "Canavar") ve temel etiketler sisteme otomatik yüklenir.
 
 ---
 

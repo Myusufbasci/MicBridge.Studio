@@ -190,7 +190,7 @@ public sealed class ServiceTests : IAsyncLifetime
     {
         var track = await ImportAsync();
         await Assert.ThrowsAsync<EntityValidationException>(() => _board.AssignAsync(0, track.Id));
-        await Assert.ThrowsAsync<EntityValidationException>(() => _board.AssignAsync(33, track.Id));
+        await Assert.ThrowsAsync<EntityValidationException>(() => _board.AssignAsync(4, track.Id));
         await Assert.ThrowsAsync<EntityNotFoundException>(() => _board.AssignAsync(1, 9999));
     }
 
@@ -212,13 +212,13 @@ public sealed class ServiceTests : IAsyncLifetime
     [Fact]
     public async Task SlotSettings_Volume_IsPersisted()
     {
-        var slot = (await _board.GetSlotsAsync()).Single(s => s.SlotNumber == 4);
+        var slot = (await _board.GetSlotsAsync()).Single(s => s.SlotNumber == 3);
         slot.Volume = 0.4f;
         slot.Loop = true;
         await _board.UpdateSlotSettingsAsync(slot);
 
         await using var check = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
-        var stored = await check.SoundboardSlots.AsNoTracking().SingleAsync(s => s.SlotNumber == 4);
+        var stored = await check.SoundboardSlots.AsNoTracking().SingleAsync(s => s.SlotNumber == 3);
         Assert.Equal(0.4f, stored.Volume);
         Assert.True(stored.Loop);
     }

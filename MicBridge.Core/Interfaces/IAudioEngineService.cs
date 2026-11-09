@@ -29,13 +29,20 @@ public interface IAudioEngineService : IDisposable
     float DuckingAmount { get; set; }
     void ApplyVoicePreset(VoicePreset? preset);
 
+    /// <summary>Favori slotun çalınan sesinde geçen süre; çalmıyorsa sıfır.</summary>
+    TimeSpan GetSlotPosition(int slotNumber);
+
+    /// <summary>Mikrofon kazancı (0.0 - 1.0); ducking ve susturma bunun üzerine uygulanır.</summary>
+    float MicrophoneVolume { get; set; }
+
     /// <summary>
-    /// Kütüphanedeki bir sesi slota atamadan, geçici bir ses (preview) olarak hemen çalar. Önceki önizleme kesilir.
+    /// Kütüphanedeki bir sesi favoriye atamadan hemen çalar. Farklı sesler aynı anda çalabilir; aynı ses yeniden
+    /// çalınırsa baştan başlar. Favorilerle aynı mikser, ducking ve limiter yolundan geçer; <see cref="StopAll"/> durdurur.
     /// Dosya çağıran iş parçacığında çözülür; arayüzden çağrılırken arka plana alınmalıdır.
     /// </summary>
-    void PlayPreview(AudioTrack track);
-    void StopPreview();
-    bool IsPreviewPlaying { get; }
+    void PlayTrack(AudioTrack track);
+    void StopTrack(int audioTrackId);
+    bool IsTrackPlaying(int audioTrackId);
 
     event EventHandler<int>? SlotStopped;
 

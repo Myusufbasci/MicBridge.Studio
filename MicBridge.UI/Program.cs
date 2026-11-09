@@ -1,17 +1,26 @@
-using DevExpress.LookAndFeel;
 using DevExpress.XtraEditors;
 using MicBridge.Core.Exceptions;
-using MicBridge.UI.Forms;
+using MicBridge.UI.Theme;
 
 namespace MicBridge.UI;
 
 internal static class Program
 {
+    private const string InstanceMutexName = @"Local\MicBridgeStudio.SingleInstance";
+
     [STAThread]
     private static void Main()
     {
+        // A second launch must not open a second engine on the same audio device; it wakes the running deck instead.
+        using var instance = new Mutex(true, InstanceMutexName, out bool firstInstance);
+        if (!firstInstance)
+        {
+            HotkeyWindow.SignalRunningInstance();
+            return;
+        }
+
         ApplicationConfiguration.Initialize();
-        UserLookAndFeel.Default.SetSkinStyle("Office 2019 Black");
+        StudioTheme.Apply();
         DevExpress.XtraEditors.Controls.Localizer.Active = new TurkishEditorsLocalizer();
         DevExpress.XtraGrid.Localization.GridLocalizer.Active = new TurkishGridLocalizer();
 
@@ -35,7 +44,7 @@ internal static class Program
         }
 
         using (services)
-            Application.Run(new MainStudioRibbonForm(services));
+            Application.Run(new StudioAppContext(services));
     }
 
     /// <summary>Özel istisnalarda Türkçe kullanıcı mesajını, diğerlerinde kısa bir açıklamayı döndürür.</summary>

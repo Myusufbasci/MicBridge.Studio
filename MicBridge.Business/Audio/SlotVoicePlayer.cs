@@ -38,7 +38,10 @@ public sealed class SlotVoicePlayer : ISampleProvider, IAudioPlayer
     public bool Loop { get; }
     public bool TriggersDucking { get; }
 
-    public string Name => $"Slot {SlotNumber}";
+    public string Name => SlotNumber == 0 ? "Kütüphane" : $"Favori {SlotNumber}";
+
+    /// <summary>Çalma konumu (saniye); ses iş parçacığı ilerletir, arayüz okur.</summary>
+    public double PositionSeconds => Volatile.Read(ref _position) / (double)(AudioFormats.SampleRate * AudioFormats.Channels);
     public WaveFormat WaveFormat => AudioFormats.Shared;
 
     /// <summary>Ses duyuluyor ve durdurma istenmedi.</summary>

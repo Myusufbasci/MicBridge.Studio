@@ -17,7 +17,7 @@ public class PolymorphismAndDtoTests
             new Category("Oyun Sesleri") { Id = 1 },
             new AudioTrack("Zafer Fanfarı", @"C:\tracks\victory.wav", 12.5, 2048, AudioFormat.Wav, 1) { Id = 10, PlayCount = 3 },
             new Tag("retro") { Id = 20 },
-            new SoundboardSlot(5) { Id = 30, AudioTrackId = 10, Volume = 0.8f },
+            new SoundboardSlot(2) { Id = 30, AudioTrackId = 10, Volume = 0.8f },
             new VoicePreset("Canavar") { Id = 40, PitchShiftSemitones = -6.0, IsAiGenerated = false },
             new ActivityLog(ActivityType.Play, "Canavar efekti etkinleştirildi") { Id = 50 }
         };
@@ -33,7 +33,7 @@ public class PolymorphismAndDtoTests
         Assert.Contains(summaries, s => s.StartsWith("Kategori: Oyun Sesleri"));
         Assert.Contains(summaries, s => s.StartsWith("Ses Parçası: Zafer Fanfarı"));
         Assert.Contains(summaries, s => s.StartsWith("Etiket: #retro"));
-        Assert.Contains(summaries, s => s.StartsWith("Slot 5:"));
+        Assert.Contains(summaries, s => s.StartsWith("Favori 2:"));
         Assert.Contains(summaries, s => s.StartsWith("Ses Efekti: Canavar"));
         Assert.Contains(summaries, s => s.Contains("Play: Canavar efekti etkinleştirildi"));
     }

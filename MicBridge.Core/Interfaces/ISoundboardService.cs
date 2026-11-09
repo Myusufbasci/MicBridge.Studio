@@ -3,7 +3,7 @@ namespace MicBridge.Core.Interfaces;
 using MicBridge.Core.Entities;
 
 /// <summary>
-/// 32 slotluk ses tahtası atama, temizleme ve ayar yönetimi servis arayüzü.
+/// 3 favorili ses tahtası atama, temizleme ve ayar yönetimi servis arayüzü.
 /// </summary>
 public interface ISoundboardService
 {

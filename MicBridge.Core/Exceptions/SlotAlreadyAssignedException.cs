@@ -6,7 +6,7 @@ namespace MicBridge.Core.Exceptions;
 public class SlotAlreadyAssignedException : MicBridgeException
 {
     /// <summary>
-    /// Çakışmaya neden olan slot numarası (1-32).
+    /// Çakışmaya neden olan slot numarası (1-3).
     /// </summary>
     public int SlotNumber { get; }
 
