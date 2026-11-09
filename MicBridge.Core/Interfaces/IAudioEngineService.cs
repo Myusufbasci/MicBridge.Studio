@@ -1,0 +1,30 @@
+namespace MicBridge.Core.Interfaces;
+
+using MicBridge.Core.Dtos;
+using MicBridge.Core.Entities;
+
+/// <summary>
+/// NAudio masaüstü ses motoru, sanal ses kablosu yönlendirme ve soundboard mikser servis arayüzü.
+/// </summary>
+public interface IAudioEngineService : IDisposable
+{
+    void PlaySlot(int slotNumber);
+    void StopSlot(int slotNumber);
+    void StopAll();
+    void SetMasterVolume(float volume);
+    float GetInputMeter();
+    float GetOutputMeter();
+
+    void LoadSlot(SoundboardSlot slot);
+    bool IsSlotPlaying(int slotNumber);
+    IReadOnlyList<AudioDeviceInfo> GetOutputDevices();
+    IReadOnlyList<AudioDeviceInfo> GetInputDevices();
+    void SelectOutputDevice(string id);
+    void SelectInputDevice(string? id);
+
+    bool MicrophoneMuted { get; set; }
+    float DuckingAmount { get; set; }
+    void ApplyVoicePreset(VoicePreset? preset);
+
+    event EventHandler<int>? SlotStopped;
+}
