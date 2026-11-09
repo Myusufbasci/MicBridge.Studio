@@ -80,37 +80,59 @@ public partial class MainStudioRibbonForm
         };
         if (open.ShowDialog(this) != DialogResult.OK) return;
 
-        using var picker = new CategoryPickerDialog("Kategori Seç", categories);
+        using var picker = new CategoryPickerDialog("Kategori Seç", categories, _services.GeminiOptions.HasUsableKey);
         if (picker.ShowDialog(this) != DialogResult.OK || picker.SelectedCategoryId is not int categoryId) return;
 
-        int added = 0;
+        bool useAi = picker.UseAiTagging;
+        var categoryNames = categories.Select(c => c.Name).ToList();
+        string? aiProblem = null;
+        int added = 0, tagged = 0;
         var failures = new List<string>();
         foreach (var file in open.FileNames)
         {
+            AudioTrack track;
             try
             {
                 await using var scope = _services.CreateScope();
-                await scope.Tracks.ImportFileAsync(file, categoryId);
+                track = await scope.Tracks.ImportFileAsync(file, categoryId);
                 added++;
             }
             catch (MicBridgeException ex)
             {
                 failures.Add($"{Path.GetFileName(file)}: {ex.UserMessage}");
+                continue;
+            }
+
+            // A failing AI call must never undo or block the import; after the first failure AI tagging stops.
+            if (!useAi) continue;
+            try
+            {
+                if (await AutoTagAsync(track, categoryNames) > 0) tagged++;
+            }
+            catch (MicBridgeException ex)
+            {
+                aiProblem = ex.UserMessage;
+                useAi = false;
             }
         }
 
         await LoadLibraryAsync();
 
+        var aiNote = aiProblem != null
+            ? $"\n\nAI etiketleme yarıda kaldı: {aiProblem}"
+            : tagged > 0 ? $" {tagged} sese AI etiketleri eklendi." : string.Empty;
+
         if (failures.Count == 0)
         {
-            ShowInfo($"{added} ses eklendi.");
+            var message = $"{added} ses eklendi.{aiNote}";
+            if (aiProblem != null) ShowWarning(message); else ShowInfo(message);
             return;
         }
 
         const int maxLines = 12;
         var lines = string.Join("\n", failures.Take(maxLines));
         var more = failures.Count > maxLines ? $"\n... ve {failures.Count - maxLines} dosya daha." : string.Empty;
-        ShowWarning($"{added} ses eklendi, {failures.Count} dosya eklenemedi:\n\n{lines}{more}");
+        ShowWarning($"{added} ses eklendi, {failures.Count} dosya eklenemedi:\n\n{lines}{more}{aiNote}");
     });
 
     private Task EditSelectedTrackAsync() => RunSafeAsync(async () =>
@@ -188,6 +210,12 @@ public partial class MainStudioRibbonForm
             return;
         }
 
+        await AssignTrackToSlotAsync(selected);
+    });
+
+    /// <summary>Slot seçtirir ve verilen sesi o slota atar; dolu slotta onay ister. Hata yönetimi çağırana aittir.</summary>
+    private async Task AssignTrackToSlotAsync(AudioTrack selected)
+    {
         using var dialog = new SlotNumberDialog(selected.Title,
             n => _soundboard.GetSlot(n) is { IsAssigned: true } slot ? slot.AudioTrack?.Title ?? $"Ses #{slot.AudioTrackId}" : null);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
@@ -210,7 +238,7 @@ public partial class MainStudioRibbonForm
         }
         await ReloadSlotAsync(slotNumber);
         ShowInfo($"'{selected.Title}' Slot {slotNumber} içine atandı.");
-    });
+    }
 
     private Task ExportLibraryAsync() => RunSafeAsync(() =>
     {

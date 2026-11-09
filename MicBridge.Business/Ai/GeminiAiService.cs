@@ -147,7 +147,7 @@ public class GeminiAiService : IAiAssistantService
     private async Task<JsonElement> GenerateJsonAsync(string userText, JsonObject responseSchema)
     {
         if (!_options.HasUsableKey)
-            throw new AiServiceUnavailableException("Gemini API anahtarı tanımlı değil. appsettings.json dosyasına ekleyin.");
+            throw new AiServiceUnavailableException("Gemini API anahtarı tanımlı değil. Uygulama klasöründeki appsettings.json dosyasında Gemini bölümündeki ApiKey alanına yazın (örnek: appsettings.example.json) veya GEMINI_API_KEY ortam değişkenini ayarlayın.");
 
         var body = new JsonObject
         {

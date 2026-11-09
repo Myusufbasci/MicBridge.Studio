@@ -34,6 +34,8 @@ public sealed class NAudioEngine : IAudioEngineService
 
     private readonly LoadedSlot?[] _slots = new LoadedSlot?[SlotCount + 1];
     private readonly SlotVoicePlayer?[] _voices = new SlotVoicePlayer?[SlotCount + 1];
+    // Preview voice for tracks that are not on a slot; kept out of _voices so ducking and slot events ignore it.
+    private SlotVoicePlayer? _preview;
     private readonly object _deviceLock = new();
     private readonly object _errorLock = new();
     private readonly Timer _voiceMonitor;
@@ -158,6 +160,25 @@ public sealed class NAudioEngine : IAudioEngineService
         _mixer.AddMixerInput(voice);
     }
 
+    public void PlayPreview(AudioTrack track)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!File.Exists(track.FilePath))
+            throw new AudioFileNotFoundException(track.FilePath);
+
+        var sound = FindCachedSound(track.FilePath) ?? CachedSound.FromFile(track.FilePath);
+        var voice = new SlotVoicePlayer(0, sound, 1f, false, false);
+        voice.Play();
+
+        Interlocked.Exchange(ref _preview, voice)?.Stop();
+        _mixer.AddMixerInput(voice);
+    }
+
+    public void StopPreview() => Volatile.Read(ref _preview)?.Stop();
+
+    public bool IsPreviewPlaying => Volatile.Read(ref _preview)?.IsPlaying == true;
+
     public void StopSlot(int slotNumber)
     {
         ValidateSlotNumber(slotNumber);
@@ -172,6 +193,8 @@ public sealed class NAudioEngine : IAudioEngineService
             IAudioPlayer? player = Volatile.Read(ref _voices[i]);
             player?.Stop();
         }
+
+        StopPreview();
     }
 
     public bool IsSlotPlaying(int slotNumber)

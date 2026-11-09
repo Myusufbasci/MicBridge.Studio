@@ -26,6 +26,14 @@ public interface IAudioEngineService : IDisposable
     float DuckingAmount { get; set; }
     void ApplyVoicePreset(VoicePreset? preset);
 
+    /// <summary>
+    /// Kütüphanedeki bir sesi slota atamadan, geçici bir ses (preview) olarak hemen çalar. Önceki önizleme kesilir.
+    /// Dosya çağıran iş parçacığında çözülür; arayüzden çağrılırken arka plana alınmalıdır.
+    /// </summary>
+    void PlayPreview(AudioTrack track);
+    void StopPreview();
+    bool IsPreviewPlaying { get; }
+
     event EventHandler<int>? SlotStopped;
 
     /// <summary>
