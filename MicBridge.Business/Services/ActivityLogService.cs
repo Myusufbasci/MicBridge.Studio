@@ -27,4 +27,6 @@ public class ActivityLogService : IActivityLogService
     }
 
     public Task<List<PlayStatistic>> GetPlayStatisticsAsync() => _repository.GetPlayStatisticsAsync();
+
+    public Task<Dictionary<ActivityType, int>> GetActionCountsAsync() => _repository.GetActionCountsAsync();
 }

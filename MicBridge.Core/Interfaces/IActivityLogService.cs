@@ -14,4 +14,7 @@ public interface IActivityLogService
 
     /// <summary>Ses parçası başına çalınma sayılarını, en çok çalınan başta olacak şekilde döndürür.</summary>
     Task<List<PlayStatistic>> GetPlayStatisticsAsync();
+
+    /// <summary>Etkinlik türü başına toplam kayıt sayısını döndürür; hiç kaydı olmayan türler yer almaz.</summary>
+    Task<Dictionary<ActivityType, int>> GetActionCountsAsync();
 }

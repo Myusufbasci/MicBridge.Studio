@@ -26,4 +26,13 @@ public class ActivityLogRepository : Repository<ActivityLog>, IActivityLogReposi
         return rows.OrderByDescending(r => r.Count).ThenBy(r => r.Title)
             .Select(r => new PlayStatistic(r.AudioTrackId!.Value, r.Title, r.Count)).ToList();
     }
+
+    public async Task<Dictionary<ActivityType, int>> GetActionCountsAsync()
+    {
+        var rows = await Set.AsNoTracking()
+            .GroupBy(l => l.ActionType)
+            .Select(g => new { Type = g.Key, Count = g.Count() })
+            .ToListAsync();
+        return rows.ToDictionary(r => r.Type, r => r.Count);
+    }
 }

@@ -131,6 +131,7 @@ public sealed class DataScope : IAsyncDisposable
     public ICategoryService Categories { get; }
     public ISoundboardService Soundboard { get; }
     public IVoicePresetService Presets { get; }
+    public IReportService Reports { get; }
 
     public DataScope(DbContextOptions<AppDbContext> options)
     {
@@ -144,6 +145,7 @@ public sealed class DataScope : IAsyncDisposable
         Categories = new CategoryService(categoryRepository, trackRepository, ActivityLog);
         Soundboard = new SoundboardService(new SoundboardSlotRepository(_context), trackRepository, ActivityLog);
         Presets = new VoicePresetService(new Repository<VoicePreset>(_context), ActivityLog);
+        Reports = new ReportService(Tracks, ActivityLog);
     }
 
     public ValueTask DisposeAsync() => _context.DisposeAsync();

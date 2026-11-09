@@ -74,6 +74,7 @@ public partial class MainStudioRibbonForm : BaseStudioForm
         BuildBody();
         BuildLibraryPage();
         BuildAiPage();
+        BuildReportsPage();
         BuildSlotMenu();
 
         KeyPreview = true;
