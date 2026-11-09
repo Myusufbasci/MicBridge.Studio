@@ -297,4 +297,18 @@ public sealed class ServiceTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<EntityValidationException>(() => _log.GetRecentAsync(0));
     }
+
+    [Fact]
+    public async Task RecordPlay_IncrementsPlayCount_AndWritesPlayLogWithTrackId()
+    {
+        var track = await ImportAsync("x.wav");
+        await _tracks.RecordPlayAsync(track.Id, "Slot 1");
+        await _tracks.RecordPlayAsync(track.Id);
+
+        Assert.Equal(2, (await _ctx.AudioTracks.SingleAsync(t => t.Id == track.Id)).PlayCount);
+        var stat = Assert.Single(await _log.GetPlayStatisticsAsync());
+        Assert.Equal(track.Id, stat.AudioTrackId);
+        Assert.Equal(2, stat.PlayCount);
+        await Assert.ThrowsAsync<EntityNotFoundException>(() => _tracks.RecordPlayAsync(9999));
+    }
 }

@@ -12,4 +12,7 @@ public interface IAudioTrackService : IService<AudioTrack>
 
     /// <summary>Parçanın etiketlerini verilen adlarla değiştirir; olmayan etiketleri oluşturur.</summary>
     Task SetTagsAsync(int trackId, IEnumerable<string> tagNames);
+
+    /// <summary>Parçanın çalınma sayısını bir artırır ve parça kimliğiyle bir Play günlük kaydı yazar.</summary>
+    Task RecordPlayAsync(int trackId, string? details = null);
 }

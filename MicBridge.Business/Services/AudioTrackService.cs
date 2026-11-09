@@ -114,6 +114,15 @@ public class AudioTrackService : BaseService<AudioTrack>, IAudioTrackService
             $"{track.Title}: {string.Join(", ", wanted.Select(t => "#" + t.Name))}");
     }
 
+    public async Task RecordPlayAsync(int trackId, string? details = null)
+    {
+        var track = await _tracks.GetByIdAsync(trackId) ?? throw new EntityNotFoundException(nameof(AudioTrack), trackId);
+        track.PlayCount++;
+        _tracks.Update(track);
+        await _tracks.SaveChangesAsync();
+        await ActivityLog.LogAsync(ActivityType.Play, $"'{track.Title}' çalındı.", details, track.Id);
+    }
+
     private static bool Contains(string value, string term) => value.Contains(term, StringComparison.OrdinalIgnoreCase);
 
     private static string TitleFromFileName(string path)
