@@ -27,4 +27,9 @@ public interface IAudioEngineService : IDisposable
     void ApplyVoicePreset(VoicePreset? preset);
 
     event EventHandler<int>? SlotStopped;
+
+    /// <summary>
+    /// Aygıt hatalarını (çıkış/mikrofon açılamadı, aygıt çıkarıldı) Türkçe mesajla bildirir.
+    /// </summary>
+    event EventHandler<string>? EngineError;
 }
