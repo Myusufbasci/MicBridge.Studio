@@ -95,6 +95,22 @@ public class AudioEngineTests
     }
 
     [Fact]
+    public void MasterVolume_ShouldRampWithoutSteps()
+    {
+        var master = new RampedVolumeSampleProvider(new ConstantSource { Value = 1f });
+        master.Volume = 0f;
+
+        var ramp = ReadSeconds(master, RampedVolumeSampleProvider.RampMs / 1000.0 / 2);
+        Assert.InRange(ramp[^1], 0.4f, 0.6f);
+        for (int i = 2; i < ramp.Length; i += 2)
+            Assert.True(ramp[i - 2] - ramp[i] < 0.002f, "Kazanç tek seferde büyük bir basamakla düşmemeli.");
+
+        ReadSeconds(master, 0.02);
+        Assert.Equal(0f, master.CurrentGain);
+        Assert.Throws<ArgumentOutOfRangeException>(() => master.Volume = 1.1f);
+    }
+
+    [Fact]
     public void DuckingGain_ShouldRampToRemainingLevelAndBack()
     {
         bool ducking = true;
@@ -195,6 +211,7 @@ public class AudioEngineTests
         Assert.Throws<InvalidAudioVolumeException>(() => engine.SetMasterVolume(-0.1f));
         Assert.Throws<InvalidAudioVolumeException>(() => engine.DuckingAmount = 2f);
         Assert.Throws<ArgumentOutOfRangeException>(() => engine.PlaySlot(33));
+        Assert.False(engine.IsOutputActive);
     }
 
     [Fact]

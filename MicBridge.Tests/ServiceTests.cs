@@ -299,6 +299,22 @@ public sealed class ServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task VoicePreset_UpdateWithDetachedCopy_DoesNotConflictWithTrackedRow()
+    {
+        var stored = new VoicePreset("Telsiz") { PitchShiftSemitones = 2 };
+        await _presets.AddAsync(stored);
+
+        // A dialog edits a copy loaded in another scope while this context still tracks the original row.
+        var copy = new VoicePreset("Telsiz 2") { Id = stored.Id, CreatedAt = stored.CreatedAt, PitchShiftSemitones = -4 };
+        await _presets.UpdateAsync(copy);
+
+        var row = await _ctx.VoicePresets.AsNoTracking().SingleAsync(p => p.Id == stored.Id);
+        Assert.Equal("Telsiz 2", row.PresetName);
+        Assert.Equal(-4, row.PitchShiftSemitones);
+        Assert.NotNull(row.UpdatedAt);
+    }
+
+    [Fact]
     public async Task RecordPlay_IncrementsPlayCount_AndWritesPlayLogWithTrackId()
     {
         var track = await ImportAsync("x.wav");

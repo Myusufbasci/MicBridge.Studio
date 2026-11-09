@@ -23,11 +23,11 @@ public sealed class UsageStatisticsReport : StudioReportBase
         Bands.Add(CreateTopTracksSection(data.TopTracks));
         Bands.Add(CreateSection("Etkinlik Türlerine Göre Sayılar", data.ActivityCounts.ToList(), "Henüz etkinlik kaydı yok.",
             null,
-            new[] { ("Etkinlik Türü", 427f, Left), ("Kayıt Sayısı", 200f, Right) },
-            new[] { Bound("[Label]", new RectangleF(0, 0, 427, 20)), Bound("[Count]", new RectangleF(427, 0, 200, 20), align: Right) }));
+            new[] { ("Etkinlik Türü", 427f, AlignLeft), ("Kayıt Sayısı", 200f, AlignRight) },
+            new[] { Bound("[Label]", new RectangleF(0, 0, 427, 20)), Bound("[Count]", new RectangleF(427, 0, 200, 20), align: AlignRight) }));
         Bands.Add(CreateSection("Son 20 Etkinlik", data.RecentActivity.ToList(), "Henüz etkinlik kaydı yok.",
             null,
-            new[] { ("Zaman", 120f, Left), ("Tür", 85f, Left), ("Açıklama", 422f, Left) },
+            new[] { ("Zaman", 120f, AlignLeft), ("Tür", 85f, AlignLeft), ("Açıklama", 422f, AlignLeft) },
             new[]
             {
                 Bound("[Timestamp]", new RectangleF(0, 0, 120, 20), "{0:dd.MM.yyyy HH:mm}"),
@@ -40,12 +40,12 @@ public sealed class UsageStatisticsReport : StudioReportBase
     {
         return CreateSection("En Çok Çalınan 10 Parça", top.ToList(), "Henüz çalınma kaydı yok.",
             top.Count > 0 ? CreateChart(top) : null,
-            new[] { ("Sıra", 50f, Left), ("Başlık", 427f, Left), ("Çalma Sayısı", 150f, Right) },
+            new[] { ("Sıra", 50f, AlignLeft), ("Başlık", 427f, AlignLeft), ("Çalma Sayısı", 150f, AlignRight) },
             new[]
             {
                 Bound("[DataSource.CurrentRowIndex] + 1", new RectangleF(0, 0, 50, 20)),
                 Bound("[Title]", new RectangleF(50, 0, 427, 20)),
-                Bound("[PlayCount]", new RectangleF(477, 0, 150, 20), align: Right)
+                Bound("[PlayCount]", new RectangleF(477, 0, 150, 20), align: AlignRight)
             });
     }
 

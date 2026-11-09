@@ -12,6 +12,8 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         UserLookAndFeel.Default.SetSkinStyle("Office 2019 Black");
+        DevExpress.XtraEditors.Controls.Localizer.Active = new TurkishEditorsLocalizer();
+        DevExpress.XtraGrid.Localization.GridLocalizer.Active = new TurkishGridLocalizer();
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => ShowUnhandled(e.Exception);

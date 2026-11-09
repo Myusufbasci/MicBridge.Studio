@@ -30,7 +30,7 @@ public class GeminiAiService : IAiAssistantService
         _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
-    public async Task<AiPresetSuggestion> GenerateVoicePresetAsync(string prompt)
+    public async Task<AiPresetSuggestion> GenerateVoicePresetAsync(string prompt, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(prompt))
             throw new EntityValidationException("Lütfen istediğiniz ses efektini yazın.", nameof(prompt));
@@ -45,7 +45,7 @@ public class GeminiAiService : IAiAssistantService
             ("eqLowGainDb", Num()), ("eqMidGainDb", Num()), ("eqHighGainDb", Num()),
             ("limiterThresholdDb", Num()), ("description", Str()));
 
-        var root = await GenerateJsonAsync($"{rules}\n\nİstek: {prompt.Trim()}", schema);
+        var root = await GenerateJsonAsync($"{rules}\n\nİstek: {prompt.Trim()}", schema, cancellationToken);
 
         try
         {
@@ -65,7 +65,7 @@ public class GeminiAiService : IAiAssistantService
         }
     }
 
-    public async Task<AiSearchResult> SearchSoundSemanticAsync(string query, IReadOnlyList<AudioTrackSearchItem> library)
+    public async Task<AiSearchResult> SearchSoundSemanticAsync(string query, IReadOnlyList<AudioTrackSearchItem> library, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query))
             throw new EntityValidationException("Lütfen aramak istediğiniz sesi tarif edin.", nameof(query));
@@ -90,12 +90,12 @@ public class GeminiAiService : IAiAssistantService
             "audioTrackId kütüphanedeki bir id olmalı; uygun ses yoksa null döndür. reason kısa bir Türkçe gerekçe olsun.\n\n" +
             $"Kütüphane: {items.ToJsonString()}\n\nİstek: {query.Trim()}";
 
-        var root = await GenerateJsonAsync(text, schema);
+        var root = await GenerateJsonAsync(text, schema, cancellationToken);
 
         int? id = OptionalNumber(root, "audioTrackId") is { } n && n == Math.Floor(n) && Math.Abs(n) < int.MaxValue ? (int)n : null;
         var reason = OptionalString(root, "reason") ?? string.Empty;
 
-        // Model kütüphanede olmayan bir kimlik uydurabilir; bunu kabul etmeyiz.
+        // The model may invent an id that is not in the library; it is rejected.
         if (id is not null && !sent.Any(t => t.Id == id))
         {
             id = null;
@@ -105,7 +105,7 @@ public class GeminiAiService : IAiAssistantService
         return new AiSearchResult(id, reason);
     }
 
-    public async Task<AiTagSuggestion> SuggestTagsAsync(string audioTitle, IReadOnlyList<string> categoryNames)
+    public async Task<AiTagSuggestion> SuggestTagsAsync(string audioTitle, IReadOnlyList<string> categoryNames, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(audioTitle))
             throw new EntityValidationException("Etiket önerisi için ses başlığı veya dosya adı gerekli.", nameof(audioTitle));
@@ -119,10 +119,10 @@ public class GeminiAiService : IAiAssistantService
             "Etiketler küçük harfli, '#' işaretsiz ve kısa olsun.\n\n" +
             $"Dosya adı: {audioTitle.Trim()}";
 
-        var root = await GenerateJsonAsync(text, schema);
+        var root = await GenerateJsonAsync(text, schema, cancellationToken);
 
         var requested = OptionalString(root, "categoryName")?.Trim();
-        // Yalnızca verilen listedeki adı (orijinal yazımıyla) döndür.
+        // Only a name from the given list is returned, in its original spelling.
         var category = categoryNames.FirstOrDefault(c => string.Equals(c, requested, StringComparison.OrdinalIgnoreCase));
 
         var tags = new List<string>();
@@ -144,7 +144,7 @@ public class GeminiAiService : IAiAssistantService
     /// <summary>
     /// Gemini'ye tek bir generateContent isteği gönderir ve modelin ürettiği JSON nesnesini döndürür.
     /// </summary>
-    private async Task<JsonElement> GenerateJsonAsync(string userText, JsonObject responseSchema)
+    private async Task<JsonElement> GenerateJsonAsync(string userText, JsonObject responseSchema, CancellationToken cancellationToken)
     {
         if (!_options.HasUsableKey)
             throw new AiServiceUnavailableException("Gemini API anahtarı tanımlı değil. Uygulama klasöründeki appsettings.json dosyasında Gemini bölümündeki ApiKey alanına yazın (örnek: appsettings.example.json) veya GEMINI_API_KEY ortam değişkenini ayarlayın.");
@@ -165,7 +165,8 @@ public class GeminiAiService : IAiAssistantService
         };
 
         var url = $"{_options.Endpoint.TrimEnd('/')}/{_options.Model}:generateContent";
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(_options.TimeoutSeconds));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
         HttpRequestMessage? request = null;
         HttpResponseMessage? response = null;
 
@@ -175,7 +176,7 @@ public class GeminiAiService : IAiAssistantService
             {
                 Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
             };
-            // Anahtar URL'ye değil başlığa konur; böylece günlüklerde ve hata mesajlarında sızmaz.
+            // The key goes in a header, not the URL, so it never leaks into logs or error messages.
             request.Headers.Add("x-goog-api-key", _options.ApiKey);
 
             response = await _http.SendAsync(request, timeout.Token);
@@ -196,6 +197,10 @@ public class GeminiAiService : IAiAssistantService
         catch (AiServiceUnavailableException)
         {
             throw;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw; // the caller cancelled; this is not a service failure
         }
         catch (OperationCanceledException ex)
         {
@@ -219,6 +224,7 @@ public class GeminiAiService : IAiAssistantService
     private static string StatusMessage(HttpStatusCode code) => (int)code switch
     {
         400 or 401 or 403 => "Gemini API anahtarı geçersiz veya yetkisiz. Anahtarınızı kontrol edin.",
+        404 => "Gemini modeli bulunamadı. appsettings.json içindeki Gemini:Model değerini kontrol edin (örn. gemini-2.5-flash).",
         429 => "Gemini API kullanım kotası doldu. Biraz bekleyip tekrar deneyin.",
         >= 500 => "Gemini servisi şu anda yanıt veremiyor. Daha sonra tekrar deneyin.",
         _ => $"Gemini servisi beklenmeyen bir hata döndürdü ({(int)code})."

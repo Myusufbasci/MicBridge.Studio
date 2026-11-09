@@ -31,7 +31,18 @@ public class Repository<T> : IRepository<T> where T : BaseEntity
     public virtual void Update(T e)
     {
         e.UpdatedAt = DateTime.UtcNow;
-        Set.Update(e);
+        // A tracked entity needs nothing more: change tracking writes only what changed, and its loaded
+        // navigations are not re-marked as modified (Set.Update would overwrite them with stale values).
+        if (Context.Entry(e).State != EntityState.Detached)
+            return;
+
+        // A detached copy (e.g. edited in a dialog) whose row is already tracked here, for example by a validation
+        // query, would make Set.Update throw "another instance with the same key"; its values go onto the tracked one.
+        var tracked = Set.Local.FirstOrDefault(x => x.Id == e.Id);
+        if (tracked != null)
+            Context.Entry(tracked).CurrentValues.SetValues(e);
+        else
+            Set.Update(e);
     }
 
     public virtual async Task DeleteAsync(int id)

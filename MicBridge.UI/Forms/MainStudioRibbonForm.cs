@@ -115,6 +115,8 @@ public partial class MainStudioRibbonForm : BaseStudioForm
         base.OnKeyDown(e);
         var chord = HotkeyFormatter.Format(e.KeyData);
         if (chord == null) return;
+        // A plain key typed into a text box (e.g. the library search) is text, not a soundboard trigger.
+        if ((e.Modifiers & (Keys.Control | Keys.Alt)) == 0 && FocusedControl(this) is TextBoxBase) return;
 
         var slot = _soundboard.Slots.FirstOrDefault(s => string.Equals(s.HotkeyChord, chord, StringComparison.OrdinalIgnoreCase));
         if (slot == null) return;
@@ -134,7 +136,7 @@ public partial class MainStudioRibbonForm : BaseStudioForm
         _inputRepo.EditValueChanged += (s, _) => OnInputChanged((s as ComboBoxEdit)?.EditValue as DeviceItem);
 
         _muteItem = new BarCheckItem(ribbonControl.Manager, false) { Caption = "Mikrofonu Sustur" };
-        _muteItem.ImageOptions.SvgImage = DevExpress.Images.ImageResourceCache.Default.GetSvgImage("svgimages/icon builder/actions_removecircled.svg");
+        _muteItem.ImageOptions.SvgImage = DevExpress.Images.ImageResourceCache.Default.GetSvgImage("svgimages/icon%20builder/electronics_microphone.svg");
         _muteItem.RibbonStyle = RibbonItemStyles.Large;
         _muteItem.CheckedChanged += (_, _) =>
         {
@@ -175,7 +177,7 @@ public partial class MainStudioRibbonForm : BaseStudioForm
     private void BuildSoundboardPage()
     {
         var panic = new BarButtonItem(ribbonControl.Manager, "Tümünü Durdur") { RibbonStyle = RibbonItemStyles.Large };
-        panic.ImageOptions.SvgImage = DevExpress.Images.ImageResourceCache.Default.GetSvgImage("svgimages/icon builder/actions_deletecircled.svg");
+        panic.ImageOptions.SvgImage = DevExpress.Images.ImageResourceCache.Default.GetSvgImage("svgimages/icon%20builder/security_stop.svg");
         panic.ItemAppearance.Normal.ForeColor = Color.FromArgb(235, 70, 60);
         panic.ItemAppearance.Normal.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
         panic.ItemAppearance.Normal.Options.UseForeColor = true;
@@ -183,7 +185,7 @@ public partial class MainStudioRibbonForm : BaseStudioForm
         panic.ItemClick += (_, _) => StopAllSlots();
 
         var clear = new BarButtonItem(ribbonControl.Manager, "Slotu Temizle") { RibbonStyle = RibbonItemStyles.Large };
-        clear.ImageOptions.SvgImage = DevExpress.Images.ImageResourceCache.Default.GetSvgImage("svgimages/actions/clear.svg");
+        clear.ImageOptions.SvgImage = DevExpress.Images.ImageResourceCache.Default.GetSvgImage("svgimages/xaf/action_clear.svg");
         clear.ItemClick += async (_, _) =>
         {
             if (_soundboard.SelectedSlot is int n)
@@ -336,10 +338,12 @@ public partial class MainStudioRibbonForm : BaseStudioForm
     {
         if (_loadingCombos || item == null) return;
         _engine.SelectOutputDevice(item.Info?.Id ?? string.Empty);
-        _statusOutput.Caption = $"Çıkış: {item}";
+        // The engine reports a failed open itself; the status bar must not claim a working route meanwhile.
+        bool open = _engine.IsOutputActive;
+        _statusOutput.Caption = open ? $"Çıkış: {item}" : $"Çıkış: {item} (açılamadı)";
         bool cablePresent = _engine.GetOutputDevices().Any(d => d.IsVirtualCable);
         _statusCable.Caption = item.Info?.IsVirtualCable == true
-            ? "Sanal kablo: Bağlı ✓"
+            ? open ? "Sanal kablo: Bağlı ✓" : "Sanal kablo: Açılamadı ✗"
             : cablePresent ? "Sanal kablo: Seçili değil" : "Sanal kablo: Bulunamadı ✗";
     }
 
@@ -551,6 +555,17 @@ public partial class MainStudioRibbonForm : BaseStudioForm
         await scope.Soundboard.UpdateSlotSettingsAsync(slot);
         await ReloadSlotAsync(slotNumber);
     });
+
+    private static Control? FocusedControl(Control parent)
+    {
+        foreach (Control child in parent.Controls)
+        {
+            if (child.ContainsFocus)
+                return child.Focused ? child : FocusedControl(child) ?? child;
+        }
+
+        return null;
+    }
 
     private void BeginInvokeSafe(Action action)
     {

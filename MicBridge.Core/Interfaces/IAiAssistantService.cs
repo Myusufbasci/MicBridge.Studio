@@ -7,7 +7,8 @@ using MicBridge.Core.Dtos;
 /// </summary>
 public interface IAiAssistantService
 {
-    Task<AiPresetSuggestion> GenerateVoicePresetAsync(string prompt);
-    Task<AiTagSuggestion> SuggestTagsAsync(string audioTitle, IReadOnlyList<string> categoryNames);
-    Task<AiSearchResult> SearchSoundSemanticAsync(string query, IReadOnlyList<AudioTrackSearchItem> library);
+    // Cancelling the token aborts the HTTP call and throws OperationCanceledException (not an AI error).
+    Task<AiPresetSuggestion> GenerateVoicePresetAsync(string prompt, CancellationToken cancellationToken = default);
+    Task<AiTagSuggestion> SuggestTagsAsync(string audioTitle, IReadOnlyList<string> categoryNames, CancellationToken cancellationToken = default);
+    Task<AiSearchResult> SearchSoundSemanticAsync(string query, IReadOnlyList<AudioTrackSearchItem> library, CancellationToken cancellationToken = default);
 }

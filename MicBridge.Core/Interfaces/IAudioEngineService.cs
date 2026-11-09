@@ -22,6 +22,9 @@ public interface IAudioEngineService : IDisposable
     void SelectOutputDevice(string id);
     void SelectInputDevice(string? id);
 
+    /// <summary>Seçili çıkış aygıtı açık ve sesi çekiyorsa true; açılamadıysa false.</summary>
+    bool IsOutputActive { get; }
+
     bool MicrophoneMuted { get; set; }
     float DuckingAmount { get; set; }
     void ApplyVoicePreset(VoicePreset? preset);

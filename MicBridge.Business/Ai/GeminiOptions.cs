@@ -48,7 +48,7 @@ public class GeminiOptions
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            // Bozuk/okunamayan dosya: anahtar bos kalir, servis cagri aninda anlasilir bir hata verir.
+            // Broken or unreadable file: the key stays empty and the service reports a clear error at call time.
         }
 
         var envKey = Environment.GetEnvironmentVariable(ApiKeyEnvironmentVariable);

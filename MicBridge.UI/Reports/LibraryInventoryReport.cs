@@ -35,8 +35,8 @@ public sealed class LibraryInventoryReport : StudioReportBase
     {
         var band = new PageHeaderBand { HeightF = 26f };
         band.Controls.AddRange(HeaderRow(2f,
-            ("Başlık", TitleW, Left), ("Etiketler", TagsW, Left), ("Süre", DurationW, Right),
-            ("Format", FormatW, Left), ("Boyut", SizeW, Right), ("Çalma Sayısı", PlaysW, Right)).ToArray());
+            ("Başlık", TitleW, AlignLeft), ("Etiketler", TagsW, AlignLeft), ("Süre", DurationW, AlignRight),
+            ("Format", FormatW, AlignLeft), ("Boyut", SizeW, AlignRight), ("Çalma Sayısı", PlaysW, AlignRight)).ToArray());
         return band;
     }
 
@@ -55,10 +55,10 @@ public sealed class LibraryInventoryReport : StudioReportBase
         float x = 0;
         band.Controls.Add(Bound("[Title]", new RectangleF(x, 0, TitleW, 20)));
         band.Controls.Add(Bound("[Tags]", new RectangleF(x += TitleW, 0, TagsW, 20)));
-        band.Controls.Add(Bound("[DurationText]", new RectangleF(x += TagsW, 0, DurationW, 20), align: Right));
+        band.Controls.Add(Bound("[DurationText]", new RectangleF(x += TagsW, 0, DurationW, 20), align: AlignRight));
         band.Controls.Add(Bound("[Format]", new RectangleF(x += DurationW, 0, FormatW, 20)));
-        band.Controls.Add(Bound("[SizeKb]", new RectangleF(x += FormatW, 0, SizeW, 20), "{0:N0} KB", align: Right));
-        band.Controls.Add(Bound("[PlayCount]", new RectangleF(x += SizeW, 0, PlaysW, 20), align: Right));
+        band.Controls.Add(Bound("[SizeKb]", new RectangleF(x += FormatW, 0, SizeW, 20), "{0:N0} KB", align: AlignRight));
+        band.Controls.Add(Bound("[PlayCount]", new RectangleF(x += SizeW, 0, PlaysW, 20), align: AlignRight));
         return band;
     }
 
@@ -67,7 +67,7 @@ public sealed class LibraryInventoryReport : StudioReportBase
         var band = new GroupFooterBand { HeightF = 30f };
         band.Controls.Add(Summed("CategoryName", SummaryFunc.Count, SummaryRunning.Group, new RectangleF(0, 2, 220, 22), "Kategori toplamı: {0} ses"));
         band.Controls.Add(Summed("DurationSeconds", SummaryFunc.Sum, SummaryRunning.Group, new RectangleF(220, 2, ContentWidth - 220, 22),
-            "Toplam süre: {0}", ReportService.FormatDuration, Right));
+            "Toplam süre: {0}", ReportService.FormatDuration, AlignRight));
         return band;
     }
 
@@ -78,8 +78,8 @@ public sealed class LibraryInventoryReport : StudioReportBase
         band.Controls.Add(Summed("Title", SummaryFunc.Count, SummaryRunning.Report, new RectangleF(130, 8, 100, 22), "{0} ses"));
         band.Controls.Add(Summed("DurationSeconds", SummaryFunc.Sum, SummaryRunning.Report, new RectangleF(230, 8, 150, 22),
             "Süre: {0}", ReportService.FormatDuration));
-        band.Controls.Add(Summed("SizeKb", SummaryFunc.Sum, SummaryRunning.Report, new RectangleF(380, 8, 130, 22), "{0:N0} KB", align: Right));
-        band.Controls.Add(Summed("PlayCount", SummaryFunc.Sum, SummaryRunning.Report, new RectangleF(510, 8, ContentWidth - 510, 22), "{0} çalma", align: Right));
+        band.Controls.Add(Summed("SizeKb", SummaryFunc.Sum, SummaryRunning.Report, new RectangleF(380, 8, 130, 22), "{0:N0} KB", align: AlignRight));
+        band.Controls.Add(Summed("PlayCount", SummaryFunc.Sum, SummaryRunning.Report, new RectangleF(510, 8, ContentWidth - 510, 22), "{0} çalma", align: AlignRight));
         return band;
     }
 }

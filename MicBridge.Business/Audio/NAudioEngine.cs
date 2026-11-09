@@ -28,7 +28,7 @@ public sealed class NAudioEngine : IAudioEngineService
     private readonly DuckingGainSampleProvider _microphoneGain;
     private readonly PeakMeterSampleProvider _inputMeter;
     private readonly MixingSampleProvider _mixer;
-    private readonly VolumeSampleProvider _master;
+    private readonly RampedVolumeSampleProvider _master;
     private readonly PeakLimiterSampleProvider _limiter;
     private readonly PeakMeterSampleProvider _outputMeter;
 
@@ -61,7 +61,7 @@ public sealed class NAudioEngine : IAudioEngineService
         // ReadFully keeps silence flowing to the virtual cable while nothing plays.
         _mixer = new MixingSampleProvider(format) { ReadFully = true };
         _mixer.AddMixerInput(_inputMeter);
-        _master = new VolumeSampleProvider(_mixer);
+        _master = new RampedVolumeSampleProvider(_mixer);
         _limiter = new PeakLimiterSampleProvider(_master);
         _outputMeter = new PeakMeterSampleProvider(_limiter);
 
@@ -225,6 +225,8 @@ public sealed class NAudioEngine : IAudioEngineService
             chain = new ThreeBandEqSampleProvider(chain, preset.EqLowGainDb, preset.EqMidGainDb, preset.EqHighGainDb);
             if (preset.PitchShiftSemitones != 0)
             {
+                // shortcut: NAudio's SMB pitch shifter allocates small arrays per block and adds ~43 ms (2048-point FFT)
+                // of latency; fine for a soundboard voice effect, replace with a preallocated shifter if dropouts appear.
                 float factor = (float)Math.Pow(2.0, preset.PitchShiftSemitones / 12.0);
                 chain = new SmbPitchShiftingSampleProvider(chain, PitchFftSize, PitchOversampling, factor);
             }
@@ -234,6 +236,8 @@ public sealed class NAudioEngine : IAudioEngineService
         _voiceEffects.Source = chain;
         _limiter.ThresholdDb = preset?.LimiterThresholdDb ?? PeakLimiterSampleProvider.DefaultThresholdDb;
     }
+
+    public bool IsOutputActive => Volatile.Read(ref _output) != null;
 
     public IReadOnlyList<AudioDeviceInfo> GetOutputDevices() => ListDevices(DataFlow.Render);
 

@@ -137,6 +137,7 @@ public class GeminiAiServiceTests
 
     [Theory]
     [InlineData(HttpStatusCode.TooManyRequests, "kota")]
+    [InlineData(HttpStatusCode.NotFound, "modeli bulunamadı")]
     [InlineData(HttpStatusCode.Unauthorized, "geçersiz")]
     [InlineData(HttpStatusCode.Forbidden, "geçersiz")]
     [InlineData(HttpStatusCode.InternalServerError, "yanıt veremiyor")]
@@ -185,6 +186,26 @@ public class GeminiAiServiceTests
         var ex = await Assert.ThrowsAsync<AiServiceUnavailableException>(() => service.GenerateVoicePresetAsync("robot"));
 
         Assert.Contains("zamanında", ex.UserMessage);
+    }
+
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("unreachable");
+        }
+    }
+
+    [Fact]
+    public async Task CallerCancellation_AbortsRequest_AndIsNotReportedAsServiceError()
+    {
+        var service = new GeminiAiService(new HttpClient(new HangingHandler()), new GeminiOptions { ApiKey = FakeKey });
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        var call = service.SearchSoundSemanticAsync("coşkulu", new[] { new AudioTrackSearchItem(1, "Fanfar", null, Array.Empty<string>()) }, cts.Token);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
     }
 
     [Theory]

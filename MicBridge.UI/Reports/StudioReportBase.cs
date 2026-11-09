@@ -89,9 +89,9 @@ public abstract class StudioReportBase : XtraReport
     }
 
     /// <summary>Hizalama kısaltması: sayılar sağa, metinler sola.</summary>
-    protected static TextAlignment Right => TextAlignment.MiddleRight;
+    protected static TextAlignment AlignRight => TextAlignment.MiddleRight;
 
-    protected static TextAlignment Left => TextAlignment.MiddleLeft;
+    protected static TextAlignment AlignLeft => TextAlignment.MiddleLeft;
 
     /// <summary>
     /// Bir alanın grup veya rapor düzeyindeki özetini gösterir. <paramref name="toText"/> verilirse özet değeri onunla biçimlenir

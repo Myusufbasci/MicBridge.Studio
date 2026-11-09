@@ -112,7 +112,7 @@ public class SemanticSearchDialog : BaseStudioForm
                 try
                 {
                     var items = _library.Select(AudioTrackSearchItem.From).ToList();
-                    var result = await _services.Ai.SearchSoundSemanticAsync(text, items).WithCancellation(cts.Token);
+                    var result = await _services.Ai.SearchSoundSemanticAsync(text, items, cts.Token);
                     _services.RunInBackground(s => s.ActivityLog.LogAsync(ActivityType.AiPrompt, "AI ile ses arandı.", text));
                     ShowResult(result);
                 }

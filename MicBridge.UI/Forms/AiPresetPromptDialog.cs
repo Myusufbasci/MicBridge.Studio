@@ -138,7 +138,7 @@ public class AiPresetPromptDialog : BaseStudioForm
             {
                 try
                 {
-                    var suggestion = await _services.Ai.GenerateVoicePresetAsync(text).WithCancellation(cts.Token);
+                    var suggestion = await _services.Ai.GenerateVoicePresetAsync(text, cts.Token);
                     _services.RunInBackground(s => s.ActivityLog.LogAsync(ActivityType.AiPrompt, "AI ses efekti istendi.", text));
                     ShowPreview(suggestion);
                 }
