@@ -1,8 +1,8 @@
 # MicBridge Studio — C# & DevExpress Akıllı Ses Kartı ve Soundboard Otomasyonu
 
-MicBridge Studio; C# .NET 8 ve DevExpress WinForms teknolojileri kullanılarak N-Katmanlı mimari ve Nesne Yönelimli Programlama (OOP) prensipleri doğrultusunda geliştirilmiş profesyonel bir akıllı ses kartı, soundboard ve ses efekti yönetim sistemidir. 
+MicBridge Studio; C# .NET 8 ve DevExpress WinForms teknolojileri kullanılarak N-Katmanlı mimari ve Nesne Yönelimli Programlama (OOP) prensipleri doğrultusunda geliştirilmiş profesyonel bir akıllı ses kartı, soundboard ve ses efekti yönetim sistemidir.
 
-Sanal ses kablosu (Virtual Audio Cable) yönlendirmesi, oyun içinden genel kısayollarla çalınan 3 favori ses, gerçek zamanlı mikrofon ducking desteği, SQLite tabanlı kütüphane yönetimi, DevExpress XtraReport raporlama araçları ve Google Gemini API destekli yapay zeka özellikleri iki pencerede sunulmaktadır: görev çubuğunun üstünde duran küçük **Deck** ve yönetim için **Stüdyo** penceresi.
+Sanal ses kablosu (Virtual Audio Cable) yönlendirmesi, oyun içinden genel kısayollarla çalınan 3 favori ses, kütüphaneden tek tıkla ses çalma, gerçek zamanlı mikrofon ducking desteği, SQLite tabanlı kütüphane yönetimi, DevExpress XtraReport raporlama araçları ve Google Gemini API destekli yapay zeka özellikleri iki pencerede sunulmaktadır: görev çubuğunun üstünde duran küçük **Deck** penceresi ve yönetim için **Stüdyo** penceresi.
 
 Geliştirici: [Ad Soyad]
 
@@ -10,16 +10,43 @@ Geliştirici: [Ad Soyad]
 
 ## Özellikler
 
-- **3 Favori ve Deck Penceresi:** Telefon uygulamasındaki 3 tuşun karşılığı olan favoriler; her birinde ses seviyesi (gain), döngüsel çalma (loop) ve mikrofona ducking ayarı. Favoriler oyun odaktayken bile `Ctrl+Alt+1/2/3` ile, Deck penceresi `Ctrl+Shift+M` veya tepsi simgesine çift tıklamayla açılır (Windows `RegisterHotKey`; DLL enjeksiyonu veya grafik kancası yok). Deck gösterilirken oyunun odağını almaz. Kütüphanedeki her ses tek tıkla çalınır; "Tümünü Durdur" hepsini keser.
+- **Deck Penceresi & 3 Favori:** Görev çubuğunun sağ üstünde yer alan 380x600 boyutundaki Deck penceresi, harici Android eşlikçi uygulamasındaki 3 buton ile birebir eşleşen 3 favori slotu barındırır. Her favori için ses kazancı (gain), döngüsel çalma (loop) ve mikrofona ducking uygulama ayarları bulunur. Favoriler oyun sırasında `Ctrl+Alt+1/2/3` kısayollarıyla tetiklenir; Deck penceresi `Ctrl+Shift+M` veya sistem tepsisi üzerinden açılır.
+- **Odak Çalmayan ve Anti-Cheat Uyumlu Arayüz:** Windows `RegisterHotKey` ve `WS_EX_NOACTIVATE` / `WS_EX_TOOLWINDOW` pencere bayrakları kullanılır. Oyun içi arayüz için DLL enjeksiyonu veya grafik API kancası (DirectX/Vulkan hook) kullanılmaz; bu sayede rekabetçi oyunların anti-cheat (Easy Anti-Cheat, BattlEye, Vanguard vb.) sistemleriyle çakışma riski bulunmaz.
+- **Stüdyo Yönetim Penceresi:** 1100x680 sabit boyutunda, sol AccordionControl gezinme paneli üzerinden 6 sayfaya erişim sunan ana yönetim ekranı: Kütüphane, Favoriler, Ses Efektleri, AI Asistanı, Raporlar ve Ayarlar.
+- **Mat Siyah Tema & DevExpress Türetilmiş Kontroller:** `StudioTheme` sınıfı ve DevExpress "The Bezier" teması üzerine kurulu "MicBridge Matte" özel SVG paleti. DevExpress bileşenlerinden türetilen özel kontroller (`StudioButton`, `StudioSlider`, `LevelMeter`, `StudioPanel`, `FavoritePad`, `WaveformStrip`, `TrackListControl`, `TrackDetailPanel`).
 - **Sanal Ses Kablosu Yönlendirmesi:** VB-Audio Virtual Cable ("CABLE Input") entegrasyonu ile mikrofon ve soundboard mikser çıkışı doğrudan Discord, OBS, Teams veya Skype gibi uygulamalara sanal mikrofon olarak aktarılır.
 - **Canlı Mikrofon İşleme & Ses Efektleri:** Windows WASAPI ile düşük gecikmeli mikrofon yakalama, gürültü kapısı (Noise Gate), 3-bant parametrik EQ (Low, Mid, High), perde kaydırma (Pitch Shift), tepe sınırlayıcı (Peak Limiter) ve canlı VU metreler.
-- **Akıllı Ducking:** Soundboard üzerinden bir efekt veya jingle çalındığında mikrofondan gelen ses düzeyini otomatik olarak kısarak yayındaki ses karmaşasını engeller.
+- **Akıllı Ducking:** Soundboard üzerinden bir ses veya efekt çalındığında mikrofondan gelen ses düzeyini otomatik olarak kısarak sesteki çakışmaları engeller.
 - **Kapsamlı Ses Kütüphanesi (CRUD):** WAV, MP3 ve FLAC formatındaki ses dosyalarını kütüphaneye ekleme, güncelleme, silme, kategorilendirme, çoklu etiketleme (tags), tek tıkla dinleme, dalga formu önizlemesi ve Excel'e dışa aktarma.
 - **DevExpress Raporlama (XtraReport):** Kütüphane envanter dökümü ve ses çalma/kullanım istatistiklerini içeren profesyonel raporlar, baskı önizleme ve PDF formatında dışa aktarma desteği.
 - **Google Gemini Yapay Zeka Entegrasyonu (3 Senaryo):**
   1. *Akıllı Ses Efekti (Voice Preset) Üretimi:* Kullanıcının doğal dil talebinden (örn: "Beni eski bir askeri telsizden konuşan bir pilot gibi göster") uygun EQ, perde kaydırma ve gürültü kapısı parametrelerini otomatik türetir.
   2. *Doğal Dil ile Anlamsal Ses Arama (Semantic Search):* Kullanıcının anlamsal tarifine göre (örn: "Yarış kazandığımda arkada çalacak coşkulu bir şey") kütüphanedeki en uygun sesi bularak tek tıkla çalar.
   3. *Otomatik Kategori ve Etiket Önerisi:* Yeni eklenen ses dosyasının başlığından hareketle uygun kategori ve arama etiketlerini (#laser, #retro, #gameplay vb.) önerir.
+
+---
+
+## Kısayol Tuşları ve Sistem Tepsisi (Tray & Deck) Kullanımı
+
+Uygulama arka planda kesintisiz çalışacak ve oyun esnasında dikkati dağıtmayacak şekilde tasarlanmıştır:
+
+### Kısayol Tuşları Tablosu
+
+| Kısayol | İşlev | Kapsam |
+|---|---|---|
+| `Ctrl+Shift+M` | Deck penceresini aç / gizle (toggle) | Sistem Çapı (Global) |
+| `Ctrl+Alt+1` | 1. Favori sesi çal / durdur | Sistem Çapı (Global) |
+| `Ctrl+Alt+2` | 2. Favori sesi çal / durdur | Sistem Çapı (Global) |
+| `Ctrl+Alt+3` | 3. Favori sesi çal / durdur | Sistem Çapı (Global) |
+| `Esc` | Deck penceresini tepsiye gizle | Deck Penceresi |
+| `Boşluk (Space)` | Seçili parçayı çal / durdur (arama kutusu dışındayken) | Deck Kütüphane Listesi |
+
+### Sistem Tepsisi (Tray Icon) ve Pencere Yaşam Döngüsü
+
+- **Çift Sol Tıklama:** Tepsi simgesine çift tıklandığında Deck penceresi ekranın sağ alt köşesinde açılır veya gizlenir.
+- **Sağ Tıklama:** Açılır menü üzerinden "Deck'i Aç", "Stüdyo'yu Aç" veya "Çıkış" komutları verilebilir.
+- **Pencere Gizleme (Minimize to Tray):** Deck veya Stüdyo penceresi kapatıldığında uygulama sonlanmaz, sistem tepsisine gizlenir. Uygulamadan tamamen çıkmak için tepsi menüsündeki "Çıkış" seçeneği kullanılır.
+- **Tek Örnek Denetimi (Single Instance):** İşletim sistemi düzeyinde adlandırılmış Mutex (`Local\MicBridgeStudio.SingleInstance`) ile uygulamanın aynı anda birden fazla örneğinin çalışması engellenir. İkinci bir çalıştırma denemesinde yeni ses motoru açılmaz, mevcut çalışan uygulamanın Deck penceresi ekrana getirilir.
 
 ---
 
@@ -44,9 +71,9 @@ Projede kullanılan tüm kütüphaneler ve kesin sürüm numaraları çözüm do
 | **Dil & Çalışma Zamanı** | C# / .NET | C# 12 / .NET 8.0 (`net8.0-windows`) | Modern dil özellikleri, nullable reference types, implicit usings |
 | **Kullanıcı Arayüzü** | DevExpress WinForms | 26.1.6 | `DevExpress.Win`, `DevExpress.Win.Dialogs`, `DevExpress.Win.Grid`, `DevExpress.Win.Navigation`, `DevExpress.Win.Reporting` |
 | **Veritabanı & ORM** | SQLite + EF Core | 8.0.33 | `Microsoft.EntityFrameworkCore.Sqlite`, `Microsoft.EntityFrameworkCore.Design` (Code-First) |
-| **Ses İşleme Motoru** | NAudio | 2.2.1 | WASAPI loopback, cihaz yönetimi, mikser, DSP filtreleri |
+| **Ses İşleme Motoru** | NAudio | 2.2.1 | WASAPI loopback/capture, cihaz yönetimi, mikser, DSP filtreleri |
 | **Yapay Zeka (AI)** | Google Gemini REST API | `gemini-2.5-flash` | `System.Net.Http.HttpClient` ve `System.Text.Json` tabanlı REST entegrasyonu |
-| **Birim Test Çatısı** | xUnit | 2.9.3 | `xunit.runner.visualstudio` 2.8.2, `Microsoft.NET.Test.Sdk` 17.11.1, `coverlet.collector` 6.0.4 |
+| **Birim Test Çatısı** | xUnit | 2.9.3 | `xunit.runner.visualstudio` 2.8.2, `Microsoft.NET.Test.Sdk` 17.11.1, `coverlet.collector` 6.0.4 (150 test) |
 
 ---
 
@@ -114,15 +141,15 @@ MicBridge.Studio/
 ├── MicBridge.Core/          # Çekirdek Katman (Varlıklar, Arayüzler, DTO'lar, Numaralandırmalar, İstisnalar)
 ├── MicBridge.DataAccess/    # Veri Erişim Katmanı (AppDbContext, EF Core Konfigürasyonları, Migration, Repositories)
 ├── MicBridge.Business/      # İş Mantığı Katmanı (Servisler, NAudio Motoru & DSP Zinciri, Gemini AI Servisi)
-├── MicBridge.UI/            # Sunum Katmanı (Deck ve Stüdyo XtraForm'ları, sayfalar, özel çizilen kontroller, XtraReport'lar)
+├── MicBridge.UI/            # Sunum Katmanı (Deck ve Stüdyo Formları, sayfalar, özel kontroller, XtraReport'lar)
 └── MicBridge.Tests/         # Test Katmanı (xUnit birim ve entegrasyon testleri)
 ```
 
 1. **`MicBridge.Core`:** Dış bağımlılığı bulunmayan temel katmandır. `BaseEntity` hiyerarşisi, `IRepository<T>`, `IService<T>`, `IAudioEngineService`, `IAiAssistantService`, `IAudioPlayer` arayüzleri, DTO modelleri ve `MicBridgeException` temelindeki özel istisnaları barındırır.
 2. **`MicBridge.DataAccess`:** Entity Framework Core Code-First yaklaşımıyla SQLite (`micbridge.db`) veritabanını yönetir. Tablo konfigürasyonları, kaskad silme kuralları, generic `Repository<T>` ve özelleşmiş veri depolarını içerir. `DbInitializer` sınıfı ilk açılışta veritabanını oluşturur ve varsayılan verileri tohumlar.
 3. **`MicBridge.Business`:** İş kuralları doğrulamaları, `BaseService<T>` CRUD akışı, `NAudioEngine` gerçek zamanlı ses mikseri ve filtre zinciri (Noise Gate, 3-Band EQ, Pitch Shift, Limiter, Ducking) ile `GeminiAiService` yapay zeka entegrasyonunu yürütür.
-4. **`MicBridge.UI`:** DevExpress AccordionControl, GridControl, TrackBarControl, ProgressBarControl ve XtraReport bileşenleriyle, tek bir mat siyah tema (`Theme/StudioTheme`) üzerine kurulmuş Windows Forms arayüzüdür.
-5. **`MicBridge.Tests`:** Ses motoru mantığı, veri erişimi, DTO eşlemeleri, OOP polimorfizmi ve AI servis yanıtlarını doğrulayan 126 adet birim test içerir.
+4. **`MicBridge.UI`:** DevExpress AccordionControl, NavigationFrame, GridControl, TrackBarControl, ProgressBarControl ve XtraReport bileşenleriyle, tek bir mat siyah tema (`Theme/StudioTheme`) üzerine kurulmuş Windows Forms arayüzüdür.
+5. **`MicBridge.Tests`:** Ses motoru mantığı, veri erişimi, DTO eşlemeleri, OOP polimorfizmi ve AI servis yanıtlarını doğrulayan 150 adet birim test içerir.
 
 ---
 

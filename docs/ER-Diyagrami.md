@@ -53,7 +53,7 @@ erDiagram
 
     SoundboardSlots {
         int Id PK "Otomatik Artan Birincil Anahtar"
-        int SlotNumber UK "Slot Numarası (1 ile 32 arası, Benzersiz)"
+        int SlotNumber UK "Slot Numarası (1 ile 3 arası, Benzersiz)"
         int AudioTrackId FK "Atanan Ses Parçası (Nullable, AudioTracks.Id)"
         string HotkeyChord "Tetikleyici Klavye Kısayolu (30 Karakter)"
         float Volume "Slot Ses Seviyesi (0.0 ile 1.0 arası)"
@@ -114,7 +114,7 @@ Entity Framework Core Fluent API konfigürasyonlarında (`CategoryConfiguration`
 ### 3. `AudioTracks` -> `SoundboardSlots` (Bire-Çok / 1:N İlişki)
 - **Yabancı Anahtar:** `SoundboardSlots.AudioTrackId` -> `AudioTracks.Id` (Boş geçilebilir / Nullable)
 - **Silme Kuralı:** `DeleteBehavior.SetNull`
-- **Açıklama:** Kütüphanedeki bir ses dosyası silindiğinde, o ses dosyasının atanmış olduğu soundboard slotu silinmez; slotun `AudioTrackId` değeri `NULL` yapılarak slot otomatik olarak "Boş" duruma getirilir. Böylece 32 slotluk sabit panel mimarisi ve slot ayarları (kısayol, ses seviyesi vb.) korunur.
+- **Açıklama:** Kütüphanedeki bir ses dosyası silindiğinde, o ses dosyasının atanmış olduğu soundboard slotu silinmez; slotun `AudioTrackId` değeri `NULL` yapılarak slot otomatik olarak "Boş" duruma getirilir. Böylece 3 favori slot mimarisi ve slot ayarları (kısayol, ses seviyesi, ducking, döngü vb.) korunur. Slot numaraları 1 ile 3 aralığındadır (Android eşlikçi uygulamasındaki 3 buton ile eşleşir); eski sürümlerden kalan fazla slot satırları açılışta `DbInitializer` tarafından otomatik olarak temizlenir.
 
 ### 4. `AudioTracks` -> `ActivityLogs` (Bire-Çok / 1:N İlişki)
 - **Yabancı Anahtar:** `ActivityLogs.AudioTrackId` -> `AudioTracks.Id` (Boş geçilebilir / Nullable)

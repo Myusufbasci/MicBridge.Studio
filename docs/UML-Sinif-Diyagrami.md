@@ -298,10 +298,36 @@ classDiagram
         +Stop() void
     }
 
+    class AudioPeakSummary {
+        <<record>>
+        +float[] Peaks
+        +int SampleRate
+        +Read(string path, int buckets)$ AudioPeakSummary
+    }
+
+    class HotkeyModifiers {
+        <<enum>>
+        None
+        Alt
+        Control
+        Shift
+        Win
+    }
+
+    class HotkeyChord {
+        <<struct>>
+        +HotkeyModifiers Modifiers
+        +int VirtualKey
+        +TryParse(string text, out HotkeyChord chord)$ bool
+    }
+
+    HotkeyChord --> HotkeyModifiers
+    NAudioEngine ..> AudioPeakSummary
+
     IAudioPlayer <|.. SlotVoicePlayer
     IAudioPlayer <|.. MicrophonePassthroughPlayer
     NAudioEngine o-- IAudioPlayer : "mikrofon kaynağı"
-    NAudioEngine *-- SlotVoicePlayer : "32 slot oynatıcı"
+    NAudioEngine *-- SlotVoicePlayer : "3 favori ve kütüphane oynatıcıları"
 
     %% ==========================================
     %% 6. YAPAY ZEKA SERVİSİ
@@ -380,12 +406,17 @@ classDiagram
     MicBridgeException <|-- AudioDecodeException
 
     %% ==========================================
-    %% 8. ARAYÜZ & FORM KALITIM ZİNCİRİ
+    %% 8. ARAYÜZ, FORMLAR, SAYFALAR VE ÖZEL KONTROLLER
     %% ==========================================
     class XtraForm { <<DevExpress>> }
-    class RibbonForm { <<DevExpress>> }
     class XtraUserControl { <<DevExpress>> }
+    class SimpleButton { <<DevExpress>> }
+    class TrackBarControl { <<DevExpress>> }
+    class ProgressBarControl { <<DevExpress>> }
+    class PanelControl { <<DevExpress>> }
     class XtraReport { <<DevExpress>> }
+    class NativeWindow { <<System>> }
+    class ApplicationContext { <<System>> }
 
     class INotificationService {
         <<interface>>
@@ -402,12 +433,85 @@ classDiagram
         +ShowError(string message) void
     }
 
-    class MainStudioRibbonForm
+    class DeckForm {
+        -StudioController _controller
+        -FavoritePad[] _pads
+        -TrackListControl _list
+        -StudioSlider _micSlider
+        -LevelMeter _micMeter
+        +ShowDeck(bool activate) void
+    }
+
+    class StudioForm {
+        -StudioController _controller
+        -AccordionControl _mainNav
+        -NavigationFrame _frame
+        +ShowPage(StudioPageKind kind) void
+    }
+
+    class StudioPage {
+        <<abstract>>
+        #StudioController Controller
+        #BaseStudioForm Host
+        +OnActivated() void
+        #RunSafeAsync(Func~Task~ action) Task
+    }
+
+    class LibraryPage {
+        +OnActivated() void
+    }
+    class FavoritesPage {
+        +OnActivated() void
+    }
+    class PresetsPage {
+        +OnActivated() void
+    }
+    class AiPage {
+        +OnActivated() void
+    }
+    class ReportsPage {
+        +OnActivated() void
+    }
+    class SettingsPage {
+        +OnActivated() void
+    }
+
+    class StudioButton {
+        +StudioButtonKind Kind
+        +string? IconName
+        +string? Prefix
+    }
+    class StudioSlider {
+        +double NormalizedValue
+    }
+    class LevelMeter {
+        +float Level
+        +float Peak
+    }
+    class StudioPanel {
+        +string? Title
+        +string? IconName
+    }
+    class FavoritePad {
+        +int SlotNumber
+        +Bind(SoundboardSlot? slot) void
+    }
+    class WaveformStrip {
+        +SetSummary(AudioPeakSummary? summary) void
+    }
+    class TrackListControl {
+        +SetTracks(IEnumerable~AudioTrack~ tracks) void
+    }
+    class TrackDetailPanel {
+        +Bind(AudioTrack? track) void
+    }
+    class LibraryGridControl {
+        +SetTracks(IEnumerable~AudioTrack~ tracks) void
+    }
+
     class AiPresetPromptDialog
     class SemanticSearchDialog
     class CategoryManagementForm
-    class VoicePresetManagementForm
-
     class AudioTrackEditForm
     class CategoryEditDialog
     class CategoryPickerDialog
@@ -417,9 +521,6 @@ classDiagram
     class TrackPickerDialog
     class VoicePresetEditDialog
 
-    class SoundboardPanelControl
-    class LibraryGridControl
-
     class StudioReportBase {
         <<abstract>>
         #CreateBandHeader() void
@@ -427,15 +528,43 @@ classDiagram
     class LibraryInventoryReport
     class UsageStatisticsReport
 
-    XtraForm <|-- RibbonForm
-    RibbonForm <|-- BaseStudioForm
+    class StudioController {
+        +AppServices Services
+        +IAudioEngineService Engine
+        +IReadOnlyList~AudioTrack~ Tracks
+        +IReadOnlyList~VoicePreset~ Presets
+        +PlaySlot(int slotNumber) Task
+        +StopAll() Task
+    }
+
+    class StudioAppContext {
+        -StudioController _controller
+        -DeckForm _deck
+        -StudioForm? _studio
+        -HotkeyWindow _hotkeys
+        -NotifyIcon _tray
+    }
+
+    class HotkeyWindow {
+        +Register(int id, HotkeyChord chord) bool
+    }
+
+    class StudioTheme {
+        <<static>>
+        +Color Background
+        +Color Surface
+        +Color Accent
+        +Apply()$ void
+    }
+
+    XtraForm <|-- BaseStudioForm
     INotificationService <|.. BaseStudioForm
 
-    BaseStudioForm <|-- MainStudioRibbonForm
+    BaseStudioForm <|-- DeckForm
+    BaseStudioForm <|-- StudioForm
+    BaseStudioForm <|-- CategoryManagementForm
     BaseStudioForm <|-- AiPresetPromptDialog
     BaseStudioForm <|-- SemanticSearchDialog
-    BaseStudioForm <|-- CategoryManagementForm
-    BaseStudioForm <|-- VoicePresetManagementForm
 
     XtraForm <|-- AudioTrackEditForm
     XtraForm <|-- CategoryEditDialog
@@ -446,12 +575,39 @@ classDiagram
     XtraForm <|-- TrackPickerDialog
     XtraForm <|-- VoicePresetEditDialog
 
-    XtraUserControl <|-- SoundboardPanelControl
+    XtraUserControl <|-- StudioPage
+    StudioPage <|-- LibraryPage
+    StudioPage <|-- FavoritesPage
+    StudioPage <|-- PresetsPage
+    StudioPage <|-- AiPage
+    StudioPage <|-- ReportsPage
+    StudioPage <|-- SettingsPage
+
+    SimpleButton <|-- StudioButton
+    TrackBarControl <|-- StudioSlider
+    ProgressBarControl <|-- LevelMeter
+    PanelControl <|-- StudioPanel
+    XtraUserControl <|-- FavoritePad
+    XtraUserControl <|-- WaveformStrip
+    XtraUserControl <|-- TrackListControl
+    XtraUserControl <|-- TrackDetailPanel
     XtraUserControl <|-- LibraryGridControl
 
     XtraReport <|-- StudioReportBase
     StudioReportBase <|-- LibraryInventoryReport
     StudioReportBase <|-- UsageStatisticsReport
+
+    ApplicationContext <|-- StudioAppContext
+    NativeWindow <|-- HotkeyWindow
+
+    StudioAppContext o-- DeckForm
+    StudioAppContext o-- StudioController
+    StudioAppContext o-- HotkeyWindow
+    DeckForm o-- StudioController
+    StudioForm o-- StudioController
+    StudioForm o-- StudioPage
+    StudioController o-- IAudioEngineService
+    HotkeyWindow ..> HotkeyChord
 ```
 
 ---
@@ -475,14 +631,18 @@ classDiagram
 - `IAudioPlayer`: Çok biçimliliğin ses katmanındaki temsilidir. `Play()`, `Stop()`, `IsPlaying` ve `Name` üyelerini barındırır.
 - `SlotVoicePlayer`: Bellekteki (RAM) `CachedSound` ses dizisini miksere aktarır; sönümlenerek durma (fade-out) ve döngü (loop) mekanizmasını yürütür.
 - `MicrophonePassthroughPlayer`: WASAPI donanım girişinden mikrofon sesini yakalar, örnekleme frekansını dönüştürür ve ses grafiğine sunar.
-- `NAudioEngine`: `IAudioEngineService` arayüzünü uygular; `IAudioPlayer` üzerinden mikrofonu yönetir, 32 adet slot oynatıcısını mikser üzerinde birleştirir ve DSP filtre zincirinden geçirerek çıkış aygıtına gönderir.
+- `NAudioEngine`: `IAudioEngineService` arayüzünü uygular; `IAudioPlayer` üzerinden mikrofonu yönetir, 3 adet favori slot oynatıcısını ve kütüphane seslerini mikser üzerinde birleştirir ve DSP filtre zincirinden geçirerek çıkış aygıtına gönderir.
+- `AudioPeakSummary`: Ses dalga formu önizlemesi için tepe noktalarını hesaplayan veri kaydıdır (`record`).
 
 ### 2.5. Hata Yönetimi Hiyerarşisi (Custom Exceptions)
 - Tüm özel istisnalar `MicBridgeException` soyut temel sınıfından türer.
 - Her istisna, kullanıcıya doğrudan gösterilmeye hazır Türkçe bir `UserMessage` taşır.
 - `BaseStudioForm.RunSafeAsync` mekanizması bu istisnaları yakalayarak kullanıcıya anlaşılır DevExpress uyarı kutusu gösterir.
 
-### 2.6. DevExpress Form ve Rapor Kalıtımı
-- Formların ortak davranışları (hata yakalama, bekleme imleci, bildirimler) `BaseStudioForm` (`RibbonForm`) içerisinde toplanmıştır.
-- Küçük giriş diyalogları doğrudan `XtraForm` sınıfından türer.
+### 2.6. DevExpress Form, Sayfa ve Özel Kontrol Kalıtımı
+- Formların ortak davranışları (hata yakalama, bekleme imleci, bildirimler) `BaseStudioForm` (`XtraForm`) içerisinde toplanmıştır. `DeckForm` ve `StudioForm` bu temel sınıftan türemiştir.
+- Stüdyo sayfaları (`LibraryPage`, `FavoritesPage`, `PresetsPage`, `AiPage`, `ReportsPage`, `SettingsPage`), DevExpress `XtraUserControl` bileşeninden türeyen soyut `StudioPage` temel sınıfından kalıtım alır ve `OnActivated()` sanal metodunu ezerek çok biçimli (polymorphic) sayfa tazeleme gerçekleştirir.
+- Özel kontroller DevExpress kontrollerinden türetilmiştir: `StudioButton` (`SimpleButton`), `StudioSlider` (`TrackBarControl`), `LevelMeter` (`ProgressBarControl`), `StudioPanel` (`PanelControl`), `FavoritePad`, `WaveformStrip`, `TrackListControl`, `TrackDetailPanel`, `LibraryGridControl` (`XtraUserControl`).
+- Uygulama yaşam döngüsü ve sistem tepsisi `StudioAppContext` (`ApplicationContext`) ile yönetilir; sistem çapı kısayollar `HotkeyWindow` (`NativeWindow`) ve `HotkeyChord` ile ele alınır.
 - Raporlar ortak başlık, font ve sayfa düzenini `StudioReportBase` (`XtraReport`) sınıfından devralır.
+- Merkezi `StudioTheme` statik sınıfı, DevExpress SVG paletini ve renk belirteçlerini ("MicBridge Matte") tek bir noktadan yönetir.
