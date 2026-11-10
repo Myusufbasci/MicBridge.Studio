@@ -43,7 +43,12 @@ public sealed class LibraryPage : StudioPage
         _detail.TagsChanged += async (_, tags) => await SetTagsAsync(tags);
         _detail.SuggestTagsRequested += async (_, _) => { if (_detail.Track is { } t) await SuggestTagsAsync(t); };
         _detail.FavoriteClicked += async (_, n) => await ToggleFavoriteAsync(n);
-        _detail.PlayRequested += async (_, _) => { if (_detail.Track is { } t) await RunSafeAsync(() => Controller.ToggleTrackAsync(t)); };
+        _detail.PlayRequested += async (_, _) =>
+        {
+            if (_detail.Track is not { } t) return;
+            await RunSafeAsync(() => Controller.ToggleTrackAsync(t));
+            _grid.RefreshBadges(); // the play count column reads the updated in-memory count
+        };
         _detail.DeleteRequested += async (_, _) => await DeleteSelectedAsync();
         _playTimer.Tick += (_, _) => _detail.SetPlaying(_detail.Track is { } t && Controller.Engine.IsTrackPlaying(t.Id));
 

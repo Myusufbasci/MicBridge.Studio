@@ -150,7 +150,8 @@ public sealed class FavoritesPage : StudioPage
             base.OnLayout(e);
             int y = Height - 16 - 32;
             Play.Bounds = new Rectangle(16, y, 84, 32);
-            Assign.Bounds = Play.Visible ? new Rectangle(108, y, 84, 32) : new Rectangle(16, y, Width - 32, 32);
+            // Not Play.Visible: it reads false whenever the page itself is hidden.
+            Assign.Bounds = _slot?.IsAssigned == true ? new Rectangle(108, y, 84, 32) : new Rectangle(16, y, Width - 32, 32);
             Clear.Bounds = new Rectangle(Width - 16 - 32, y, 32, 32);
             Settings.Bounds = new Rectangle(Clear.Left - 4 - 32, y, 32, 32);
         }

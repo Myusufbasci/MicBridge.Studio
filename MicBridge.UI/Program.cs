@@ -23,6 +23,7 @@ internal static class Program
         StudioTheme.Apply();
         DevExpress.XtraEditors.Controls.Localizer.Active = new TurkishEditorsLocalizer();
         DevExpress.XtraGrid.Localization.GridLocalizer.Active = new TurkishGridLocalizer();
+        DevExpress.Dialogs.Core.Localization.DialogsLocalizer.Active = new TurkishDialogsLocalizer();
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => ShowUnhandled(e.Exception);

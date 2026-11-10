@@ -1,5 +1,6 @@
 using DevExpress.XtraEditors;
 using MicBridge.Core.Entities;
+using MicBridge.UI.Theme;
 
 namespace MicBridge.UI.Forms;
 
@@ -27,7 +28,7 @@ public class TrackPickerDialog : XtraForm
         _lookup.Width = 428;
         _lookup.Properties.DataSource = tracks
             .OrderBy(t => t.Title)
-            .Select(t => new TrackRow(t.Id, t.Title, t.Category?.Name ?? "-", TimeSpan.FromSeconds(t.DurationSeconds).ToString(@"m\:ss")))
+            .Select(t => new TrackRow(t.Id, t.Title, t.Category?.Name ?? "-", StudioTheme.FormatDuration(t.DurationSeconds)))
             .ToList();
         _lookup.Properties.ValueMember = nameof(TrackRow.Id);
         _lookup.Properties.DisplayMember = nameof(TrackRow.Başlık);

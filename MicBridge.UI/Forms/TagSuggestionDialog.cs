@@ -4,6 +4,7 @@ using DevExpress.XtraEditors.DXErrorProvider;
 using MicBridge.Core.Dtos;
 using MicBridge.Core.Entities;
 using MicBridge.Core.Exceptions;
+using MicBridge.UI.Controls;
 
 namespace MicBridge.UI.Forms;
 
@@ -43,10 +44,7 @@ public class TagSuggestionDialog : XtraForm
         _changeCategory.Checked = differs;
 
         // Manual mode lets the user fix or add tags before accepting.
-        _tags.Properties.EditMode = TokenEditMode.Manual;
-        _tags.Properties.Separators.Clear();
-        _tags.Properties.Separators.Add(",");
-        _tags.Properties.NullText = "Etiket yazıp Enter'a basın";
+        TagTokens.Configure(_tags, "Etiket yazıp Enter'a basın");
         // The edit value can only map to tokens that exist, so the suggestions are registered first.
         foreach (var tag in suggestion.Tags)
             _tags.Properties.Tokens.AddToken(tag, tag);

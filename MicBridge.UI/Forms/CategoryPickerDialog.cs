@@ -9,17 +9,20 @@ public class CategoryPickerDialog : XtraForm
 {
     private readonly LookUpEdit _lookup = new();
     private readonly CheckEdit _aiTagging = new() { Location = new Point(16, 76), Width = 368 };
+    private readonly bool _aiAvailable;
 
     /// <summary>Seçilen kategorinin kimliği; seçim yapılmadıysa null.</summary>
     public int? SelectedCategoryId => _lookup.EditValue is int id ? id : null;
 
     /// <summary>"AI ile etiketle" seçeneği işaretliyse true.</summary>
-    public bool UseAiTagging => _aiTagging.Visible && _aiTagging.Checked;
+    // Not _aiTagging.Visible: a child of a closed dialog always reports Visible = false.
+    public bool UseAiTagging => _aiAvailable && _aiTagging.Checked;
 
     /// <param name="aiTaggingAvailable">null ise "AI ile etiketle" seçeneği gösterilmez; false ise gösterilir ama kapalıdır (API anahtarı yok).</param>
     public CategoryPickerDialog(string title, IEnumerable<Category> categories, bool? aiTaggingAvailable = null)
     {
         int extra = aiTaggingAvailable == null ? 0 : 32;
+        _aiAvailable = aiTaggingAvailable == true;
         Text = title;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
@@ -53,7 +56,7 @@ public class CategoryPickerDialog : XtraForm
         _aiTagging.Visible = aiTaggingAvailable != null;
         _aiTagging.Enabled = aiTaggingAvailable == true;
         _aiTagging.Checked = aiTaggingAvailable == true;
-        _aiTagging.Text = aiTaggingAvailable == false ? "AI ile etiketle (Gemini API anahtarı gerekli)" : "AI ile etiketle (etiketleri otomatik ekler)";
+        _aiTagging.Text = aiTaggingAvailable == false ? "AI ile etiketle (Gemini API anahtarı gerekli)" : "AI ile etiketle";
         Controls.Add(_aiTagging);
 
         Controls.AddRange(new Control[] { new LabelControl { Text = "Eklenecek kategori:", Location = new Point(16, 16) }, _lookup, ok, cancel });

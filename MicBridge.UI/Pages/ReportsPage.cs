@@ -23,7 +23,7 @@ public sealed class ReportsPage : StudioPage
     {
         var preview = new StudioButton { Text = "Önizle", IconName = "file", CanvasColor = StudioTheme.Surface }.FitWidth();
         var save = new StudioButton { Text = "PDF olarak kaydet", IconName = "export", CanvasColor = StudioTheme.Surface }.FitWidth();
-        preview.Click += async (_, _) => await PreviewAsync(create);
+        preview.Click += async (_, _) => await PreviewAsync(title, create);
         save.Click += async (_, _) => await SavePdfAsync(create, fileName);
         _cards.Add(new ReportCard(title, preview, save));
         Controls.AddRange(new Control[] { preview, save });
@@ -66,10 +66,13 @@ public sealed class ReportsPage : StudioPage
     }
 
     // The preview dialog has PDF export built in.
-    private Task PreviewAsync(Func<Task<XtraReport>> create) => RunSafeAsync(async () =>
+    private Task PreviewAsync(string title, Func<Task<XtraReport>> create) => RunSafeAsync(async () =>
     {
         using var report = await create();
         using var tool = new ReportPrintTool(report);
+        // The default window is a small "Preview" box that shows only the top of the first page.
+        tool.PreviewRibbonForm.Text = $"{title} — Önizleme";
+        tool.PreviewRibbonForm.Shown += (_, _) => tool.PreviewRibbonForm.WindowState = FormWindowState.Maximized;
         tool.ShowRibbonPreviewDialog();
     });
 

@@ -51,11 +51,11 @@ public class TrackDetailPanel : XtraUserControl
         };
 
         // Manual mode lets the user create new tags; known tags are offered as suggestions.
-        _tags.Properties.EditMode = TokenEditMode.Manual;
-        _tags.Properties.Separators.Clear();
-        _tags.Properties.Separators.Add(",");
-        _tags.Properties.NullText = "Etiket ekle…";
+        TagTokens.Configure(_tags, "Etiket ekle…");
         _tags.Properties.EditValueType = TokenEditValueType.String;
+        // A third row would push the favourite buttons onto Dinle/Sil; more tags scroll inside the box.
+        _tags.Properties.AutoHeightMode = TokenEditAutoHeightMode.RestrictedExpand;
+        _tags.Properties.MaxExpandLines = 2;
         _tags.EditValueChanged += (_, _) =>
         {
             if (_binding || _track == null) return;

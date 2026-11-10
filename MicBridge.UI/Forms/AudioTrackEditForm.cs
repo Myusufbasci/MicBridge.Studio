@@ -3,6 +3,8 @@ using DevExpress.XtraEditors.Controls;
 using DevExpress.XtraEditors.DXErrorProvider;
 using MicBridge.Core.Entities;
 using MicBridge.Core.Exceptions;
+using MicBridge.UI.Controls;
+using MicBridge.UI.Theme;
 
 namespace MicBridge.UI.Forms;
 
@@ -43,10 +45,7 @@ public class AudioTrackEditForm : XtraForm
         // Manual mode lets the user create tags that do not exist yet; known tags are offered as suggestions.
         _tags.Location = new Point(110, 88);
         _tags.Width = 392;
-        _tags.Properties.EditMode = TokenEditMode.Manual;
-        _tags.Properties.Separators.Clear();
-        _tags.Properties.Separators.Add(",");
-        _tags.Properties.NullText = "Etiket yazıp Enter'a basın";
+        TagTokens.Configure(_tags, "Etiket yazıp Enter'a basın");
         foreach (var name in knownTags.Distinct())
             _tags.Properties.Tokens.AddToken(name, name);
         _tags.EditValue = string.Join(",", track.Tags.Select(t => t.Name));
@@ -57,7 +56,7 @@ public class AudioTrackEditForm : XtraForm
             Label("Kategori:", 56), _category,
             Label("Etiketler:", 92), _tags,
             Label("Dosya:", 140), Info(track.FilePath, 140),
-            Label("Süre:", 170), Info(TimeSpan.FromSeconds(track.DurationSeconds).ToString(@"mm\:ss"), 170),
+            Label("Süre:", 170), Info(StudioTheme.FormatDuration(track.DurationSeconds), 170),
             Label("Boyut / Format:", 200), Info($"{track.FileSizeKb:N0} KB / {track.Format.ToString().ToUpperInvariant()}", 200)
         });
 

@@ -22,12 +22,12 @@ public class LibraryGridControl : XtraUserControl
         public string Title => Track.Title;
         public string Category => Track.Category?.Name ?? "-";
         public string Tags => string.Join(" ", Track.Tags.Select(t => "#" + t.Name).OrderBy(n => n));
-        public TimeSpan Duration => TimeSpan.FromSeconds(Track.DurationSeconds);
+        // Rounded like StudioTheme.FormatDuration so the grid and the deck show the same length.
+        public TimeSpan Duration => TimeSpan.FromSeconds(Math.Round(Track.DurationSeconds));
         public long SizeKb => Track.FileSizeKb;
         public int PlayCount => Track.PlayCount;
     }
 
-    private const int FooterHeight = 32;
     private readonly GridControl _grid = new();
     private readonly GridView _view = new();
     private int _total;
@@ -71,7 +71,6 @@ public class LibraryGridControl : XtraUserControl
         _view.OptionsFind.FindDelay = 150;
         _view.DoubleClick += OnViewDoubleClick;
         _view.FocusedRowChanged += (_, _) => SelectionChanged?.Invoke(this, EventArgs.Empty);
-        _view.ColumnFilterChanged += (_, _) => Invalidate(FooterBounds);
         _view.CustomDrawEmptyForeground += (_, e) =>
         {
             StudioTheme.DrawText(e.Cache.Graphics, _total == 0 ? "Kütüphanede henüz ses yok" : "Eşleşen ses yok",
@@ -103,7 +102,6 @@ public class LibraryGridControl : XtraUserControl
         }
 
         SelectionChanged?.Invoke(this, EventArgs.Empty);
-        Invalidate(FooterBounds);
     }
 
     /// <summary>Başlık, kategori ve etiketlerde canlı arama.</summary>
@@ -122,7 +120,7 @@ public class LibraryGridControl : XtraUserControl
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
-        _grid.SetBounds(1, 1, Width - 2, Height - FooterHeight - 2);
+        _grid.SetBounds(1, 1, Width - 2, Height - 2);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -130,13 +128,7 @@ public class LibraryGridControl : XtraUserControl
         var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? StudioTheme.Background);
         StudioTheme.FillBox(g, ClientRectangle, StudioTheme.Surface, StudioTheme.Border, StudioTheme.Radius);
-        using (var line = new Pen(StudioTheme.Border))
-            g.DrawLine(line, 1, Height - FooterHeight - 1, Width - 2, Height - FooterHeight - 1);
-        StudioTheme.DrawText(g, $"{_view.DataRowCount} / {_total} kayıt gösteriliyor", StudioTheme.Sans(11), StudioTheme.TextMuted,
-            new Rectangle(12, Height - FooterHeight, Width - 24, FooterHeight));
     }
-
-    private Rectangle FooterBounds => new(0, Height - FooterHeight, Width, FooterHeight);
 
     private bool DrawContent(DevExpress.XtraGrid.Views.Base.RowCellCustomDrawEventArgs e, Rectangle content)
     {
