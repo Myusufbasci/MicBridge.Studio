@@ -1,24 +1,21 @@
 namespace MicBridge.Core.Exceptions;
 
 /// <summary>
-/// Ses seviyesi (volume) 0.0 ile 1.0 aralığının dışına çıktığında fırlatılır.
+/// Thrown when a track, slot, or mixer volume falls outside the valid normalized range [0.0, 1.0].
 /// </summary>
-public class InvalidAudioVolumeException : MicBridgeException
+public sealed class InvalidAudioVolumeException : MicBridgeException
 {
-    /// <summary>
-    /// Geçersiz ses seviyesi değeri.
-    /// </summary>
-    public float Volume { get; }
+    public float AttemptedVolume { get; }
 
-    public InvalidAudioVolumeException(float volume)
-        : base($"Geçersiz ses seviyesi: {volume}. Ses seviyesi 0.0 ile 1.0 arasında olmalıdır.")
+    public InvalidAudioVolumeException(float attemptedVolume)
+        : base($"Audio volume '{attemptedVolume:0.###}' is invalid. Volume must be between 0.0 and 1.0.", "INVALID_AUDIO_VOLUME")
     {
-        Volume = volume;
+        AttemptedVolume = attemptedVolume;
     }
 
-    public InvalidAudioVolumeException(float volume, string userMessage)
-        : base(userMessage)
+    public InvalidAudioVolumeException(float attemptedVolume, string message)
+        : base(message, "INVALID_AUDIO_VOLUME")
     {
-        Volume = volume;
+        AttemptedVolume = attemptedVolume;
     }
 }

@@ -1,148 +1,111 @@
-namespace MicBridge.Core.Entities;
-
 using MicBridge.Core.Exceptions;
 
+namespace MicBridge.Core.Entities;
+
 /// <summary>
-/// Mikrofon canlı ses işleme parametrelerini (Pitch, Gate, EQ, Limiter) saklayan ses efekti profili.
+/// Voice DSP preset storing noise gate, 3-band EQ, pitch shift, and limiter settings.
+/// Can be user-authored or generated via Google Gemini AI.
 /// </summary>
 public class VoicePreset : BaseEntity
 {
-    private string _presetName = "Varsayılan";
-    private double _pitchShiftSemitones;
-    private double _gateThresholdDb = -60.0;
-    private double _eqLowGainDb;
-    private double _eqMidGainDb;
-    private double _eqHighGainDb;
-    private double _limiterThresholdDb = -0.1;
+    private string _presetName = string.Empty;
+    private string _description = string.Empty;
+    private float _pitchShiftSemitones;
+    private float _gateThresholdDb = -45.0f;
+    private float _eqLowGainDb;
+    private float _eqMidGainDb;
+    private float _eqHighGainDb;
+    private float _limiterThresholdDb = -1.0f;
 
-    /// <summary>
-    /// Preset adı (2 ile 50 karakter arasında olmalıdır).
-    /// </summary>
     public string PresetName
     {
         get => _presetName;
         set
         {
             if (string.IsNullOrWhiteSpace(value))
-                throw new EntityValidationException("Preset adı boş olamaz.", nameof(PresetName));
+            {
+                throw new EntityValidationException(nameof(VoicePreset), nameof(PresetName), "Preset name cannot be empty.");
+            }
 
             var trimmed = value.Trim();
-            if (trimmed.Length < 2 || trimmed.Length > 50)
-                throw new EntityValidationException("Preset adı 2 ile 50 karakter arasında olmalıdır.", nameof(PresetName));
+            if (trimmed.Length > 80)
+            {
+                throw new EntityValidationException(nameof(VoicePreset), nameof(PresetName), "Preset name cannot exceed 80 characters.");
+            }
 
             _presetName = trimmed;
         }
     }
 
-    /// <summary>
-    /// Perde kaydırma miktarı (-12 ile +12 yarım ton arasında).
-    /// </summary>
-    public double PitchShiftSemitones
+    public string Description
+    {
+        get => _description;
+        set
+        {
+            var trimmed = value?.Trim() ?? string.Empty;
+            if (trimmed.Length > 500)
+            {
+                throw new EntityValidationException(nameof(VoicePreset), nameof(Description), "Preset description cannot exceed 500 characters.");
+            }
+
+            _description = trimmed;
+        }
+    }
+
+    public float PitchShiftSemitones
     {
         get => _pitchShiftSemitones;
-        set
-        {
-            if (value < -12.0 || value > 12.0)
-                throw new EntityValidationException("Pitch shift değeri -12 ile +12 yarım ton arasında olmalıdır.", nameof(PitchShiftSemitones));
-
-            _pitchShiftSemitones = value;
-        }
+        set => _pitchShiftSemitones = ValidateRange(value, -12.0f, 12.0f, nameof(PitchShiftSemitones));
     }
 
-    /// <summary>
-    /// Gürültü kapısı eşik değeri (-90 dB ile 0 dB arasında).
-    /// </summary>
-    public double GateThresholdDb
+    public float GateThresholdDb
     {
         get => _gateThresholdDb;
-        set
-        {
-            if (value < -90.0 || value > 0.0)
-                throw new EntityValidationException("Noise gate eşik değeri -90 dB ile 0 dB arasında olmalıdır.", nameof(GateThresholdDb));
-
-            _gateThresholdDb = value;
-        }
+        set => _gateThresholdDb = ValidateRange(value, -90.0f, 0.0f, nameof(GateThresholdDb));
     }
 
-    /// <summary>
-    /// Düşük frekans EQ kazancı (-18 dB ile +18 dB arasında).
-    /// </summary>
-    public double EqLowGainDb
+    public float EqLowGainDb
     {
         get => _eqLowGainDb;
-        set
-        {
-            if (value < -18.0 || value > 18.0)
-                throw new EntityValidationException("Düşük frekans (Low) EQ kazancı -18 dB ile +18 dB arasında olmalıdır.", nameof(EqLowGainDb));
-
-            _eqLowGainDb = value;
-        }
+        set => _eqLowGainDb = ValidateRange(value, -18.0f, 18.0f, nameof(EqLowGainDb));
     }
 
-    /// <summary>
-    /// Orta frekans EQ kazancı (-18 dB ile +18 dB arasında).
-    /// </summary>
-    public double EqMidGainDb
+    public float EqMidGainDb
     {
         get => _eqMidGainDb;
-        set
-        {
-            if (value < -18.0 || value > 18.0)
-                throw new EntityValidationException("Orta frekans (Mid) EQ kazancı -18 dB ile +18 dB arasında olmalıdır.", nameof(EqMidGainDb));
-
-            _eqMidGainDb = value;
-        }
+        set => _eqMidGainDb = ValidateRange(value, -18.0f, 18.0f, nameof(EqMidGainDb));
     }
 
-    /// <summary>
-    /// Yüksek frekans EQ kazancı (-18 dB ile +18 dB arasında).
-    /// </summary>
-    public double EqHighGainDb
+    public float EqHighGainDb
     {
         get => _eqHighGainDb;
-        set
-        {
-            if (value < -18.0 || value > 18.0)
-                throw new EntityValidationException("Yüksek frekans (High) EQ kazancı -18 dB ile +18 dB arasında olmalıdır.", nameof(EqHighGainDb));
-
-            _eqHighGainDb = value;
-        }
+        set => _eqHighGainDb = ValidateRange(value, -18.0f, 18.0f, nameof(EqHighGainDb));
     }
 
-    /// <summary>
-    /// Limiter tavan eşiği (-30 dB ile 0 dB arasında).
-    /// </summary>
-    public double LimiterThresholdDb
+    public float LimiterThresholdDb
     {
         get => _limiterThresholdDb;
-        set
-        {
-            if (value < -30.0 || value > 0.0)
-                throw new EntityValidationException("Limiter eşik değeri -30 dB ile 0 dB arasında olmalıdır.", nameof(LimiterThresholdDb));
-
-            _limiterThresholdDb = value;
-        }
+        set => _limiterThresholdDb = ValidateRange(value, -24.0f, 0.0f, nameof(LimiterThresholdDb));
     }
 
-    /// <summary>
-    /// Presetin yapay zeka tarafından üretilip üretilmediği.
-    /// </summary>
     public bool IsAiGenerated { get; set; }
 
-    /// <summary>
-    /// Preset açıklaması veya AI istem açıklaması.
-    /// </summary>
-    public string? Description { get; set; }
-
-    public VoicePreset()
+    private static float ValidateRange(float value, float min, float max, string propertyName)
     {
+        if (float.IsNaN(value) || float.IsInfinity(value) || value < min || value > max)
+        {
+            throw new EntityValidationException(
+                nameof(VoicePreset),
+                propertyName,
+                $"{propertyName} must be between {min:0.#} and {max:0.#} (got {value:0.##}).");
+        }
+
+        return value;
     }
 
-    public VoicePreset(string presetName)
+    public override string GetSummary()
     {
-        PresetName = presetName;
+        var origin = IsAiGenerated ? "AI" : "Manual";
+        return $"Preset #{Id}: {PresetName} ({origin}, Pitch={PitchShiftSemitones:+0.0;-0.0;0.0}st, EQ={EqLowGainDb:+0.#;-0.#;0}/{EqMidGainDb:+0.#;-0.#;0}/{EqHighGainDb:+0.#;-0.#;0} dB)";
     }
-
-    public override string GetSummary() =>
-        $"Ses Efekti: {PresetName} (Pitch: {PitchShiftSemitones:+#.0;-#.0;0} st, AI: {(IsAiGenerated ? "Evet" : "Hayır")})";
 }

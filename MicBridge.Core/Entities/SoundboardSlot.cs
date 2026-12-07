@@ -1,101 +1,179 @@
-namespace MicBridge.Core.Entities;
-
+using System.Text.RegularExpressions;
+using MicBridge.Core.Enums;
 using MicBridge.Core.Exceptions;
 
+namespace MicBridge.Core.Entities;
+
 /// <summary>
-/// Üç favori sesten birini (telefon uygulamasındaki 3 tuşun karşılığı) temsil eden soundboard slotu.
+/// Represents one of the 12 Stream Deck-style soundboard pads (4x3 grid, hotkeys F1-F12).
+/// Slots 1..3 may also be linked to Mobile Favorites (Triangle, Square, Star).
 /// </summary>
 public class SoundboardSlot : BaseEntity
 {
-    /// <summary>Favori slot sayısı; slot numaraları 1 ile bu değer arasındadır.</summary>
-    public const int MaxSlotNumber = 3;
+    public const int MinSlotNumber = 1;
+    public const int MaxSlotNumber = 12;
+    public const int MinMobileFavoriteRank = 1;
+    public const int MaxMobileFavoriteRank = 3;
 
-    private int _slotNumber = 1;
-    private string? _hotkeyChord;
+    private static readonly Regex HexColorPattern = new("^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
+
+    private int _slotNumber = MinSlotNumber;
+    private string? _customLabel;
+    private string _hotkeyChord = "F1";
     private float _volume = 1.0f;
+    private string? _accentColorHex;
+    private int? _mobileFavoriteRank;
 
-    /// <summary>
-    /// Slot numarası (1 ile <see cref="MaxSlotNumber"/> arasında olmalıdır).
-    /// </summary>
     public int SlotNumber
     {
         get => _slotNumber;
         set
         {
-            if (value < 1 || value > MaxSlotNumber)
-                throw new EntityValidationException($"Favori numarası 1 ile {MaxSlotNumber} arasında olmalıdır.", nameof(SlotNumber));
+            if (value < MinSlotNumber || value > MaxSlotNumber)
+            {
+                throw new EntityValidationException(
+                    nameof(SoundboardSlot),
+                    nameof(SlotNumber),
+                    $"Slot number must be between {MinSlotNumber} and {MaxSlotNumber} (got {value}).");
+            }
 
             _slotNumber = value;
         }
     }
 
-    /// <summary>
-    /// Slota atanan ses parçasının kimliği (boş ise null).
-    /// </summary>
     public int? AudioTrackId { get; set; }
 
-    /// <summary>
-    /// Slota atanan ses parçası navigasyon özelliği.
-    /// </summary>
     public AudioTrack? AudioTrack { get; set; }
 
-    /// <summary>
-    /// Slotu tetikleyen klavye kısayolu (örn: "Ctrl+F1", en fazla 30 karakter).
-    /// </summary>
-    public string? HotkeyChord
+    public string? CustomLabel
+    {
+        get => _customLabel;
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                _customLabel = null;
+                return;
+            }
+
+            var trimmed = value.Trim();
+            if (trimmed.Length > 60)
+            {
+                throw new EntityValidationException(
+                    nameof(SoundboardSlot),
+                    nameof(CustomLabel),
+                    "Custom slot label cannot exceed 60 characters.");
+            }
+
+            _customLabel = trimmed;
+        }
+    }
+
+    public string HotkeyChord
     {
         get => _hotkeyChord;
         set
         {
-            if (value != null && value.Length > 30)
-                throw new EntityValidationException("Kısayol tuş kombinasyonu en fazla 30 karakter olabilir.", nameof(HotkeyChord));
+            var trimmed = value?.Trim() ?? string.Empty;
+            if (trimmed.Length > 32)
+            {
+                throw new EntityValidationException(
+                    nameof(SoundboardSlot),
+                    nameof(HotkeyChord),
+                    "Hotkey chord cannot exceed 32 characters.");
+            }
 
-            _hotkeyChord = value;
+            _hotkeyChord = trimmed;
         }
     }
 
     /// <summary>
-    /// Slot ses seviyesi (0.0 ile 1.0 arasında olmalıdır).
+    /// Normalized slot playback volume in [0.0, 1.0].
     /// </summary>
     public float Volume
     {
         get => _volume;
         set
         {
-            if (value < 0.0f || value > 1.0f)
+            if (float.IsNaN(value) || float.IsInfinity(value) || value < 0.0f || value > 1.0f)
+            {
                 throw new InvalidAudioVolumeException(value);
+            }
 
             _volume = value;
         }
     }
 
-    /// <summary>
-    /// Bu ses çalınırken mikrofona ducking (ses kısma) uygulanıp uygulanmayacağı.
-    /// </summary>
     public bool TriggersDucking { get; set; }
 
-    /// <summary>
-    /// Sesin döngüsel (loop) olarak çalınıp çalınmayacağı.
-    /// </summary>
     public bool Loop { get; set; }
 
     /// <summary>
-    /// Slotun bir ses parçasına atanıp atanmadığını belirtir.
+    /// Optional per-slot accent hex override (#RRGGBB). Falls back to category color or studio accent when null.
     /// </summary>
-    public bool IsAssigned => AudioTrackId != null;
-
-    public SoundboardSlot()
+    public string? AccentColorHex
     {
+        get => _accentColorHex;
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                _accentColorHex = null;
+                return;
+            }
+
+            var trimmed = value.Trim().ToUpperInvariant();
+            if (!HexColorPattern.IsMatch(trimmed))
+            {
+                throw new EntityValidationException(
+                    nameof(SoundboardSlot),
+                    nameof(AccentColorHex),
+                    $"Invalid hex color '{value}'. Expected format '#RRGGBB'.");
+            }
+
+            _accentColorHex = trimmed;
+        }
     }
 
-    public SoundboardSlot(int slotNumber)
+    /// <summary>
+    /// Optional mobile quick-favorite rank (1 = Triangle, 2 = Square, 3 = Star) for Android notification/pad sync.
+    /// </summary>
+    public int? MobileFavoriteRank
     {
-        SlotNumber = slotNumber;
+        get => _mobileFavoriteRank;
+        set
+        {
+            if (value.HasValue && (value.Value < MinMobileFavoriteRank || value.Value > MaxMobileFavoriteRank))
+            {
+                throw new EntityValidationException(
+                    nameof(SoundboardSlot),
+                    nameof(MobileFavoriteRank),
+                    $"Mobile favorite rank must be null or between {MinMobileFavoriteRank} and {MaxMobileFavoriteRank} (got {value.Value}).");
+            }
+
+            _mobileFavoriteRank = value;
+        }
     }
 
-    /// <summary>Favorinin genel kısayol tuşu (örn. "Ctrl+Alt+1").</summary>
-    public static string DefaultHotkeyFor(int slotNumber) => $"Ctrl+Alt+{slotNumber}";
+    public MobileFavoriteShape MobileFavoriteShape => _mobileFavoriteRank switch
+    {
+        1 => MobileFavoriteShape.Triangle,
+        2 => MobileFavoriteShape.Square,
+        3 => MobileFavoriteShape.Star,
+        _ => MobileFavoriteShape.None
+    };
 
-    public override string GetSummary() =>
-        $"Favori {SlotNumber}: {(IsAssigned ? (AudioTrack?.Title ?? $"Ses #{AudioTrackId}") : "Boş")} (Ses Seviyesi: %{Volume * 100:0})";
+    public bool IsAssigned => AudioTrackId.HasValue;
+
+    public string DisplayLabel =>
+        !string.IsNullOrWhiteSpace(_customLabel)
+            ? _customLabel!
+            : AudioTrack?.Title ?? $"Slot {SlotNumber}";
+
+    public override string GetSummary()
+    {
+        var fav = MobileFavoriteShape == MobileFavoriteShape.None ? string.Empty : $", MobileFav={MobileFavoriteShape}";
+        var state = IsAssigned ? DisplayLabel : "Empty";
+        return $"Slot #{SlotNumber} ({HotkeyChord}): {state} [Vol={Volume:P0}{fav}]";
+    }
 }

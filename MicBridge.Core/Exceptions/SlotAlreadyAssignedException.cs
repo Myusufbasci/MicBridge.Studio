@@ -1,24 +1,24 @@
 namespace MicBridge.Core.Exceptions;
 
 /// <summary>
-/// Bir soundboard slotuna zaten atanmış bir ses varken çakışma yaşandığında fırlatılır.
+/// Thrown when attempting to assign a track to an occupied soundboard slot without overwrite permission.
 /// </summary>
-public class SlotAlreadyAssignedException : MicBridgeException
+public sealed class SlotAlreadyAssignedException : MicBridgeException
 {
-    /// <summary>
-    /// Çakışmaya neden olan slot numarası (1-3).
-    /// </summary>
     public int SlotNumber { get; }
+    public int? ExistingAudioTrackId { get; }
 
-    public SlotAlreadyAssignedException(int slotNumber)
-        : base($"Slot {slotNumber} zaten bir ses parçasına atanmış.")
+    public SlotAlreadyAssignedException(int slotNumber, int? existingAudioTrackId = null)
+        : base($"Soundboard slot #{slotNumber} is already assigned to another audio track.", "SLOT_ALREADY_ASSIGNED")
     {
         SlotNumber = slotNumber;
+        ExistingAudioTrackId = existingAudioTrackId;
     }
 
-    public SlotAlreadyAssignedException(int slotNumber, string userMessage)
-        : base(userMessage)
+    public SlotAlreadyAssignedException(int slotNumber, string message, int? existingAudioTrackId = null)
+        : base(message, "SLOT_ALREADY_ASSIGNED")
     {
         SlotNumber = slotNumber;
+        ExistingAudioTrackId = existingAudioTrackId;
     }
 }

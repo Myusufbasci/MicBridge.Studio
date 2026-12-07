@@ -1,20 +1,23 @@
-namespace MicBridge.Core.Interfaces;
-
-using MicBridge.Core.Dtos;
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using MicBridge.Core.Entities;
 using MicBridge.Core.Enums;
 
+namespace MicBridge.Core.Interfaces;
+
 /// <summary>
-/// Sistem olay günlüğü yönetimi servis arayüzü.
+/// Business service contract for recording and querying studio activity logs.
 /// </summary>
 public interface IActivityLogService
 {
-    Task LogAsync(ActivityType actionType, string description, string? details = null, int? audioTrackId = null);
-    Task<List<ActivityLog>> GetRecentAsync(int count);
-
-    /// <summary>Ses parçası başına çalınma sayılarını, en çok çalınan başta olacak şekilde döndürür.</summary>
-    Task<List<PlayStatistic>> GetPlayStatisticsAsync();
-
-    /// <summary>Etkinlik türü başına toplam kayıt sayısını döndürür; hiç kaydı olmayan türler yer almaz.</summary>
-    Task<Dictionary<ActivityType, int>> GetActionCountsAsync();
+    Task<IReadOnlyList<ActivityLog>> GetRecentAsync(int count = 50, CancellationToken cancellationToken = default);
+    Task<ActivityLog> LogAsync(
+        ActivityActionType actionType,
+        string description,
+        string? details = null,
+        int? relatedEntityId = null,
+        CancellationToken cancellationToken = default);
+    Task ClearOlderThanAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default);
 }

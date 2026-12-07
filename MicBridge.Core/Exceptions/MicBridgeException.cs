@@ -1,37 +1,23 @@
+using System;
+
 namespace MicBridge.Core.Exceptions;
 
 /// <summary>
-/// MicBridge Studio sistemine ait tüm özel istisnaların türediği soyut temel sınıf.
-/// Kullanıcı arayüzünde doğrudan gösterilmeye uygun Türkçe bir hata mesajı taşır.
+/// Base domain exception for all MicBridge Studio business and validation errors.
 /// </summary>
-public abstract class MicBridgeException : Exception
+public class MicBridgeException : Exception
 {
-    /// <summary>
-    /// Kullanıcıya gösterilecek Türkçe açıklayıcı hata mesajı.
-    /// </summary>
-    public string UserMessage { get; }
+    public string ErrorCode { get; }
 
-    protected MicBridgeException(string userMessage)
-        : base(userMessage)
-    {
-        UserMessage = userMessage;
-    }
-
-    protected MicBridgeException(string userMessage, Exception? innerException)
-        : base(userMessage, innerException)
-    {
-        UserMessage = userMessage;
-    }
-
-    protected MicBridgeException(string message, string userMessage)
+    public MicBridgeException(string message, string errorCode = "MICBRIDGE_ERROR")
         : base(message)
     {
-        UserMessage = userMessage;
+        ErrorCode = errorCode;
     }
 
-    protected MicBridgeException(string message, string userMessage, Exception? innerException)
+    public MicBridgeException(string message, Exception innerException, string errorCode = "MICBRIDGE_ERROR")
         : base(message, innerException)
     {
-        UserMessage = userMessage;
+        ErrorCode = errorCode;
     }
 }

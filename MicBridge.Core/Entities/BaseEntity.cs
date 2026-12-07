@@ -1,8 +1,10 @@
+using System;
+
 namespace MicBridge.Core.Entities;
 
 /// <summary>
-/// Tüm veritabanı varlıkları için ortak temel sınıf.
-/// Kimlik, zaman damgası ve durum alanlarını kapsüller.
+/// Abstract base entity providing identity, audit timestamps, soft-active flag,
+/// and a polymorphic summary contract for all domain models.
 /// </summary>
 public abstract class BaseEntity
 {
@@ -15,7 +17,20 @@ public abstract class BaseEntity
     public bool IsActive { get; set; } = true;
 
     /// <summary>
-    /// Nesneye ait tek satırlık Türkçe özet bilgi döndürür. Çok biçimlilik (polymorphism) için sanal (virtual) metottur.
+    /// Marks this entity as modified at the current UTC timestamp.
     /// </summary>
-    public virtual string GetSummary() => $"Varlık ID: {Id}, Aktif: {IsActive}";
+    public void Touch()
+    {
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Returns a human-readable summary of this domain entity (overridden polymorphically).
+    /// </summary>
+    public virtual string GetSummary()
+    {
+        return $"[{GetType().Name} #{Id}] Active={IsActive}";
+    }
+
+    public override string ToString() => GetSummary();
 }

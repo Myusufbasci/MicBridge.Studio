@@ -1,18 +1,23 @@
-namespace MicBridge.Core.Interfaces;
-
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using MicBridge.Core.DTOs;
 using MicBridge.Core.Entities;
 
+namespace MicBridge.Core.Interfaces;
+
 /// <summary>
-/// Ses parçaları kütüphane ve içe aktarma iş mantığı servis arayüzü.
+/// Business service contract for CRUD, search, playback accounting, and analytics on audio tracks.
 /// </summary>
-public interface IAudioTrackService : IService<AudioTrack>
+public interface IAudioTrackService
 {
-    Task<AudioTrack> ImportFileAsync(string path, int categoryId);
-    Task<List<AudioTrack>> SearchAsync(string text);
-
-    /// <summary>Parçanın etiketlerini verilen adlarla değiştirir; olmayan etiketleri oluşturur.</summary>
-    Task SetTagsAsync(int trackId, IEnumerable<string> tagNames);
-
-    /// <summary>Parçanın çalınma sayısını bir artırır ve parça kimliğiyle bir Play günlük kaydı yazar.</summary>
-    Task RecordPlayAsync(int trackId, string? details = null);
+    Task<IReadOnlyList<AudioTrack>> GetAllAsync(CancellationToken cancellationToken = default);
+    Task<AudioTrack?> GetByIdAsync(int id, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AudioTrack>> GetByCategoryAsync(int categoryId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AudioTrack>> SearchAsync(string query, CancellationToken cancellationToken = default);
+    Task<AudioTrack> CreateAsync(AudioTrack track, bool validateFileExists = true, CancellationToken cancellationToken = default);
+    Task<AudioTrack> UpdateAsync(AudioTrack track, CancellationToken cancellationToken = default);
+    Task DeleteAsync(int id, CancellationToken cancellationToken = default);
+    Task IncrementPlayCountAsync(int trackId, CancellationToken cancellationToken = default);
+    Task<StudioStatisticsDto> GetStatisticsAsync(int topCount = 8, CancellationToken cancellationToken = default);
 }

@@ -1,14 +1,30 @@
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using MicBridge.Core.DTOs;
+using MicBridge.Core.Entities;
+
 namespace MicBridge.Core.Interfaces;
 
-using MicBridge.Core.Dtos;
-
 /// <summary>
-/// Google Gemini API ile entegre çalışan akıllı ses asistanı servis arayüzü.
+/// Contract for Google Gemini AI assistant features: natural-language preset generation,
+/// smart audio track tagging, and semantic soundboard search.
 /// </summary>
 public interface IAiAssistantService
 {
-    // Cancelling the token aborts the HTTP call and throws OperationCanceledException (not an AI error).
-    Task<AiPresetSuggestion> GenerateVoicePresetAsync(string prompt, CancellationToken cancellationToken = default);
-    Task<AiTagSuggestion> SuggestTagsAsync(string audioTitle, IReadOnlyList<string> categoryNames, CancellationToken cancellationToken = default);
-    Task<AiSearchResult> SearchSoundSemanticAsync(string query, IReadOnlyList<AudioTrackSearchItem> library, CancellationToken cancellationToken = default);
+    bool IsApiKeyConfigured { get; }
+
+    Task<AiPresetSuggestionDto> GenerateVoicePresetAsync(
+        string userPrompt,
+        CancellationToken cancellationToken = default);
+
+    Task<AiTagSuggestionDto> SuggestTagsAsync(
+        string fileNameOrTitle,
+        IReadOnlyList<string>? availableCategories = null,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AiSearchResultDto>> SearchSoundSemanticAsync(
+        string query,
+        IReadOnlyList<AudioTrack> catalog,
+        CancellationToken cancellationToken = default);
 }

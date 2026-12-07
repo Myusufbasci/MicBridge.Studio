@@ -1,66 +1,46 @@
-namespace MicBridge.Core.Entities;
-
+using System;
 using MicBridge.Core.Enums;
 using MicBridge.Core.Exceptions;
 
+namespace MicBridge.Core.Entities;
+
 /// <summary>
-/// Sistemde gerçekleşen kullanıcı veya ses olaylarını kaydeden aktivite günlüğü varlığı.
+/// Persistent audit log entry recording playback, configuration, and AI events for reporting.
 /// </summary>
 public class ActivityLog : BaseEntity
 {
     private string _description = string.Empty;
 
-    /// <summary>
-    /// Olayın gerçekleştiği zaman damgası (UTC).
-    /// </summary>
     public DateTime Timestamp { get; set; } = DateTime.UtcNow;
 
-    /// <summary>
-    /// Gerçekleşen aktivitenin türü.
-    /// </summary>
-    public ActivityType ActionType { get; set; } = ActivityType.Play;
+    public ActivityActionType ActionType { get; set; } = ActivityActionType.System;
 
-    /// <summary>
-    /// Olay açıklaması (zorunludur).
-    /// </summary>
     public string Description
     {
         get => _description;
         set
         {
             if (string.IsNullOrWhiteSpace(value))
-                throw new EntityValidationException("Açıklama boş olamaz.", nameof(Description));
+            {
+                throw new EntityValidationException(nameof(ActivityLog), nameof(Description), "Activity description cannot be empty.");
+            }
 
-            _description = value.Trim();
+            var trimmed = value.Trim();
+            if (trimmed.Length > 300)
+            {
+                throw new EntityValidationException(nameof(ActivityLog), nameof(Description), "Activity description cannot exceed 300 characters.");
+            }
+
+            _description = trimmed;
         }
     }
 
-    /// <summary>
-    /// Olayla ilgili ek teknik veya kullanıcı detayları.
-    /// </summary>
     public string? Details { get; set; }
 
-    /// <summary>
-    /// İlgili ses parçasının kimliği (isteğe bağlı).
-    /// </summary>
-    public int? AudioTrackId { get; set; }
+    public int? RelatedEntityId { get; set; }
 
-    /// <summary>
-    /// İlgili ses parçası navigasyon özelliği.
-    /// </summary>
-    public AudioTrack? AudioTrack { get; set; }
-
-    public ActivityLog()
+    public override string GetSummary()
     {
+        return $"[{Timestamp:yyyy-MM-dd HH:mm:ss}] {ActionType}: {Description}";
     }
-
-    public ActivityLog(ActivityType actionType, string description, string? details = null, int? audioTrackId = null)
-    {
-        ActionType = actionType;
-        Description = description;
-        Details = details;
-        AudioTrackId = audioTrackId;
-    }
-
-    public override string GetSummary() => $"[{Timestamp:yyyy-MM-dd HH:mm:ss}] {ActionType}: {Description}";
 }

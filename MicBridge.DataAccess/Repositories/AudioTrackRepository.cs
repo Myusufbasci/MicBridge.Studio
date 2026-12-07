@@ -1,22 +1,56 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Linq.Expressions;
+using System.Threading;
+using System.Threading.Tasks;
 using MicBridge.Core.Entities;
-using MicBridge.Core.Interfaces;
+using MicBridge.DataAccess.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace MicBridge.DataAccess.Repositories;
 
-public class AudioTrackRepository : Repository<AudioTrack>, IAudioTrackRepository
+/// <summary>
+/// Specialized repository for <see cref="AudioTrack"/> that eagerly loads its <see cref="Category"/>.
+/// </summary>
+public class AudioTrackRepository : Repository<AudioTrack>
 {
-    public AudioTrackRepository(AppDbContext context) : base(context)
+    public AudioTrackRepository(AppDbContext context)
+        : base(context)
     {
     }
 
-    public Task<List<AudioTrack>> GetAllWithDetailsAsync() =>
-        Set.Include(t => t.Category).Include(t => t.Tags).OrderBy(t => t.Title).ToListAsync();
+    public override async Task<IReadOnlyList<AudioTrack>> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        return await DbSet
+            .Include(t => t.Category)
+            .OrderBy(t => t.Title)
+            .ToListAsync(cancellationToken);
+    }
 
-    public Task<List<AudioTrack>> GetByCategoryAsync(int categoryId) =>
-        Set.Include(t => t.Category).Include(t => t.Tags)
-            .Where(t => t.CategoryId == categoryId).OrderBy(t => t.Title).ToListAsync();
+    public override async Task<AudioTrack?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
+    {
+        return await DbSet
+            .Include(t => t.Category)
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+    }
 
-    public Task<AudioTrack?> GetByIdWithDetailsAsync(int id) =>
-        Set.Include(t => t.Category).Include(t => t.Tags).FirstOrDefaultAsync(t => t.Id == id);
+    public override async Task<IReadOnlyList<AudioTrack>> FindAsync(
+        Expression<Func<AudioTrack, bool>> predicate,
+        CancellationToken cancellationToken = default)
+    {
+        return await DbSet
+            .Include(t => t.Category)
+            .Where(predicate)
+            .ToListAsync(cancellationToken);
+    }
+
+    public override async Task<AudioTrack?> FirstOrDefaultAsync(
+        Expression<Func<AudioTrack, bool>> predicate,
+        CancellationToken cancellationToken = default)
+    {
+        return await DbSet
+            .Include(t => t.Category)
+            .FirstOrDefaultAsync(predicate, cancellationToken);
+    }
 }

@@ -1,23 +1,28 @@
+using System;
+
 namespace MicBridge.Core.Exceptions;
 
 /// <summary>
-/// İstenen ses dosyası diskte bulunamadığında fırlatılır.
+/// Thrown when an audio track's backing media file cannot be found on disk.
 /// </summary>
-public class AudioFileNotFoundException : MicBridgeException
+public sealed class AudioFileNotFoundException : MicBridgeException
 {
-    /// <summary>
-    /// Bulunamayan ses dosyasının dosya yolu.
-    /// </summary>
     public string FilePath { get; }
 
     public AudioFileNotFoundException(string filePath)
-        : base($"Ses dosyası bulunamadı: {filePath}")
+        : base($"Audio file not found: '{filePath}'.", "AUDIO_FILE_NOT_FOUND")
     {
         FilePath = filePath;
     }
 
-    public AudioFileNotFoundException(string filePath, string userMessage)
-        : base(userMessage)
+    public AudioFileNotFoundException(string filePath, string message)
+        : base(message, "AUDIO_FILE_NOT_FOUND")
+    {
+        FilePath = filePath;
+    }
+
+    public AudioFileNotFoundException(string filePath, string message, Exception innerException)
+        : base(message, innerException, "AUDIO_FILE_NOT_FOUND")
     {
         FilePath = filePath;
     }

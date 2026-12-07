@@ -1,11 +1,12 @@
 namespace MicBridge.Core.Interfaces;
 
 /// <summary>
-/// Kullanıcı arayüzünde bildirim ve uyarı kutularını tetikleyen servis arayüzü.
+/// UI-agnostic notification service implemented in MicBridge.UI via DevExpress AlertControl / ToastNotificationsManager.
 /// </summary>
 public interface INotificationService
 {
-    void ShowInfo(string message);
-    void ShowWarning(string message);
-    void ShowError(string message);
+    void ShowInfo(string title, string message);
+    void ShowSuccess(string title, string message);
+    void ShowWarning(string title, string message);
+    void ShowError(string title, string message);
 }

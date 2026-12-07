@@ -1,136 +1,172 @@
-namespace MicBridge.Core.Entities;
-
-using MicBridge.Core.Enums;
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using MicBridge.Core.Exceptions;
 
+namespace MicBridge.Core.Entities;
+
 /// <summary>
-/// Sistemde kayıtlı bir ses dosyasını ve metaverilerini temsil eden varlık.
+/// Represents an audio clip registered in the MicBridge Studio library.
 /// </summary>
 public class AudioTrack : BaseEntity
 {
     private string _title = string.Empty;
     private string _filePath = string.Empty;
     private double _durationSeconds;
-    private long _fileSizeKb;
+    private double _fileSizeKb;
+    private string _format = "WAV";
+    private string _tags = string.Empty;
     private int _playCount;
+    private float _defaultVolume = 1.0f;
 
-    /// <summary>
-    /// Ses parçası başlığı. 1-100 karakter olmalıdır.
-    /// </summary>
     public string Title
     {
         get => _title;
         set
         {
             if (string.IsNullOrWhiteSpace(value))
-                throw new EntityValidationException("Ses parçası başlığı boş olamaz.", nameof(Title));
+            {
+                throw new EntityValidationException(nameof(AudioTrack), nameof(Title), "Audio track title cannot be empty.");
+            }
 
             var trimmed = value.Trim();
-            if (trimmed.Length < 1 || trimmed.Length > 100)
-                throw new EntityValidationException("Ses parçası başlığı 1 ile 100 karakter arasında olmalıdır.", nameof(Title));
+            if (trimmed.Length > 150)
+            {
+                throw new EntityValidationException(nameof(AudioTrack), nameof(Title), "Audio track title cannot exceed 150 characters.");
+            }
 
             _title = trimmed;
         }
     }
 
-    /// <summary>
-    /// Ses dosyasının disk üzerindeki mutlak veya bağıl dosya yolu.
-    /// </summary>
     public string FilePath
     {
         get => _filePath;
         set
         {
             if (string.IsNullOrWhiteSpace(value))
-                throw new EntityValidationException("Dosya yolu boş olamaz.", nameof(FilePath));
+            {
+                throw new EntityValidationException(nameof(AudioTrack), nameof(FilePath), "Audio file path cannot be empty.");
+            }
 
-            _filePath = value.Trim();
+            var trimmed = value.Trim();
+            if (trimmed.Length > 500)
+            {
+                throw new EntityValidationException(nameof(AudioTrack), nameof(FilePath), "Audio file path cannot exceed 500 characters.");
+            }
+
+            _filePath = trimmed;
         }
     }
 
-    /// <summary>
-    /// Ses dosyasının saniye cinsinden süresi (> 0 ve <= 600 saniye / 10 dakika).
-    /// </summary>
     public double DurationSeconds
     {
         get => _durationSeconds;
         set
         {
-            if (value <= 0.0 || value > 600.0)
-                throw new EntityValidationException("Ses süresi 0'dan büyük ve en fazla 600 saniye (10 dakika) olmalıdır.", nameof(DurationSeconds));
+            if (double.IsNaN(value) || double.IsInfinity(value) || value < 0)
+            {
+                throw new EntityValidationException(nameof(AudioTrack), nameof(DurationSeconds), "Duration cannot be negative.");
+            }
 
             _durationSeconds = value;
         }
     }
 
-    /// <summary>
-    /// Dosya boyutu (Kilobayt cinsinden, >= 0).
-    /// </summary>
-    public long FileSizeKb
+    public double FileSizeKb
     {
         get => _fileSizeKb;
         set
         {
-            if (value < 0)
-                throw new EntityValidationException("Dosya boyutu 0 veya daha büyük olmalıdır.", nameof(FileSizeKb));
+            if (double.IsNaN(value) || double.IsInfinity(value) || value < 0)
+            {
+                throw new EntityValidationException(nameof(AudioTrack), nameof(FileSizeKb), "File size cannot be negative.");
+            }
 
             _fileSizeKb = value;
         }
     }
 
-    /// <summary>
-    /// Ses formatı (WAV, MP3, OGG vb.).
-    /// </summary>
-    public AudioFormat Format { get; set; } = AudioFormat.Wav;
+    public string Format
+    {
+        get => _format;
+        set
+        {
+            var trimmed = value?.Trim().TrimStart('.').ToUpperInvariant();
+            _format = string.IsNullOrEmpty(trimmed) ? "WAV" : trimmed;
+        }
+    }
 
-    /// <summary>
-    /// Bağlı olduğu kategorinin kimliği.
-    /// </summary>
     public int CategoryId { get; set; }
 
-    /// <summary>
-    /// Kategori navigasyon özelliği.
-    /// </summary>
     public Category? Category { get; set; }
 
-    /// <summary>
-    /// Ses parçasına ait etiketler (Çoka-çok ilişki).
-    /// </summary>
-    public ICollection<Tag> Tags { get; set; } = new List<Tag>();
+    public string Tags
+    {
+        get => _tags;
+        set
+        {
+            var trimmed = value?.Trim() ?? string.Empty;
+            if (trimmed.Length > 400)
+            {
+                throw new EntityValidationException(nameof(AudioTrack), nameof(Tags), "Tags cannot exceed 400 characters.");
+            }
 
-    /// <summary>
-    /// Bu parçanın atandığı soundboard slotları.
-    /// </summary>
-    public ICollection<SoundboardSlot> SoundboardSlots { get; set; } = new List<SoundboardSlot>();
+            _tags = trimmed;
+        }
+    }
 
-    /// <summary>
-    /// Ses parçasının toplam çalınma sayısı (>= 0).
-    /// </summary>
     public int PlayCount
     {
         get => _playCount;
         set
         {
             if (value < 0)
-                throw new EntityValidationException("Oynatma sayısı 0'dan küçük olamaz.", nameof(PlayCount));
+            {
+                throw new EntityValidationException(nameof(AudioTrack), nameof(PlayCount), "Play count cannot be negative.");
+            }
 
             _playCount = value;
         }
     }
 
-    public AudioTrack()
+    /// <summary>
+    /// Normalized default playback volume in [0.0, 1.0].
+    /// </summary>
+    public float DefaultVolume
     {
+        get => _defaultVolume;
+        set
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value) || value < 0.0f || value > 1.0f)
+            {
+                throw new InvalidAudioVolumeException(value);
+            }
+
+            _defaultVolume = value;
+        }
     }
 
-    public AudioTrack(string title, string filePath, double durationSeconds, long fileSizeKb, AudioFormat format, int categoryId)
+    public ICollection<SoundboardSlot> SoundboardSlots { get; set; } = new List<SoundboardSlot>();
+
+    /// <summary>
+    /// Parses the stored comma- or whitespace-separated tag list into normalized tags.
+    /// </summary>
+    public IReadOnlyList<string> GetTagList()
     {
-        Title = title;
-        FilePath = filePath;
-        DurationSeconds = durationSeconds;
-        FileSizeKb = fileSizeKb;
-        Format = format;
-        CategoryId = categoryId;
+        if (string.IsNullOrWhiteSpace(_tags))
+        {
+            return Array.Empty<string>();
+        }
+
+        return _tags
+            .Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
-    public override string GetSummary() => $"Ses Parçası: {Title} ({DurationSeconds:F1} sn, {Format}, Oynatma: {PlayCount})";
+    public override string GetSummary()
+    {
+        return $"Track #{Id}: {Title} [{Format}, {DurationSeconds:0.0}s, Plays={PlayCount}]";
+    }
 }

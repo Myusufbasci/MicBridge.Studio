@@ -1,14 +1,23 @@
+using System;
+
 namespace MicBridge.Core.Exceptions;
 
 /// <summary>
-/// Yapay zeka servisine (Gemini API) ulaşılamadığında veya hata alındığında fırlatılır.
+/// Thrown when the Google Gemini AI service is unconfigured, unreachable, or returns an invalid payload.
 /// </summary>
-public class AiServiceUnavailableException : MicBridgeException
+public sealed class AiServiceUnavailableException : MicBridgeException
 {
-    public AiServiceUnavailableException(
-        string userMessage = "Yapay zeka servisine erişilemiyor. Lütfen internet bağlantınızı veya API anahtarınızı kontrol edin.",
-        Exception? innerException = null)
-        : base(userMessage, innerException)
+    public int? StatusCode { get; }
+
+    public AiServiceUnavailableException(string message, int? statusCode = null)
+        : base(message, "AI_SERVICE_UNAVAILABLE")
     {
+        StatusCode = statusCode;
+    }
+
+    public AiServiceUnavailableException(string message, Exception innerException, int? statusCode = null)
+        : base(message, innerException, "AI_SERVICE_UNAVAILABLE")
+    {
+        StatusCode = statusCode;
     }
 }

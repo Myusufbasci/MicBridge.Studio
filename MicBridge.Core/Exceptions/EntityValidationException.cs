@@ -1,24 +1,17 @@
 namespace MicBridge.Core.Exceptions;
 
 /// <summary>
-/// Varlık alanlarında kapsülleme (encapsulation) ve doğrulama kuralları ihlal edildiğinde fırlatılır.
+/// Thrown when a domain entity property violates its encapsulation or invariant constraints.
 /// </summary>
-public class EntityValidationException : MicBridgeException
+public sealed class EntityValidationException : MicBridgeException
 {
-    /// <summary>
-    /// Doğrulama hatasına neden olan özellik adı.
-    /// </summary>
-    public string? PropertyName { get; }
+    public string EntityName { get; }
+    public string PropertyName { get; }
 
-    public EntityValidationException(string userMessage, string? propertyName = null)
-        : base(userMessage)
+    public EntityValidationException(string entityName, string propertyName, string message)
+        : base(message, "ENTITY_VALIDATION_ERROR")
     {
-        PropertyName = propertyName;
-    }
-
-    public EntityValidationException(string userMessage, Exception? innerException, string? propertyName = null)
-        : base(userMessage, innerException)
-    {
+        EntityName = entityName;
         PropertyName = propertyName;
     }
 }

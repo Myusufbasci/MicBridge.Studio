@@ -1,21 +1,35 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using MicBridge.Core.Entities;
+using MicBridge.DataAccess.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace MicBridge.DataAccess.Repositories;
 
+/// <summary>
+/// Specialized repository for <see cref="Category"/> that eagerly loads its <see cref="AudioTrack"/> collection.
+/// </summary>
 public class CategoryRepository : Repository<Category>
 {
-    public CategoryRepository(AppDbContext context) : base(context)
+    public CategoryRepository(AppDbContext context)
+        : base(context)
     {
     }
 
-    /// <summary>Her kategoriyi, içindeki ses sayısıyla birlikte döndürür.</summary>
-    public async Task<List<(Category Category, int TrackCount)>> GetWithTrackCountsAsync()
+    public override async Task<IReadOnlyList<Category>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        var rows = await Set.AsNoTracking()
+        return await DbSet
+            .Include(c => c.AudioTracks)
             .OrderBy(c => c.Name)
-            .Select(c => new { Category = c, TrackCount = c.AudioTracks.Count })
-            .ToListAsync();
-        return rows.Select(r => (r.Category, r.TrackCount)).ToList();
+            .ToListAsync(cancellationToken);
+    }
+
+    public override async Task<Category?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
+    {
+        return await DbSet
+            .Include(c => c.AudioTracks)
+            .FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
     }
 }

@@ -1,53 +1,59 @@
-namespace MicBridge.Core.Interfaces;
-
-using MicBridge.Core.Dtos;
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using MicBridge.Core.DTOs;
 using MicBridge.Core.Entities;
 
+namespace MicBridge.Core.Interfaces;
+
 /// <summary>
-/// NAudio masaüstü ses motoru, sanal ses kablosu yönlendirme ve soundboard mikser servis arayüzü.
+/// Contract for the NAudio-powered soundboard playback, microphone monitoring,
+/// DSP preset application, ducking, and virtual audio cable routing engine.
 /// </summary>
 public interface IAudioEngineService : IDisposable
 {
-    void PlaySlot(int slotNumber);
+    IReadOnlyList<AudioDeviceDto> GetInputDevices();
+    IReadOnlyList<AudioDeviceDto> GetOutputDevices();
+
+    AudioDeviceDto? SelectedInputDevice { get; }
+    AudioDeviceDto? SelectedOutputDevice { get; }
+
+    void SelectInputDevice(string deviceId);
+    void SelectOutputDevice(string deviceId);
+
+    Task PlaySlotAsync(SoundboardSlot slot, CancellationToken cancellationToken = default);
+    Task PlaySlotAsync(
+        int slotNumber,
+        string filePath,
+        float volume = 1.0f,
+        bool loop = false,
+        bool triggersDucking = false,
+        CancellationToken cancellationToken = default);
+
     void StopSlot(int slotNumber);
     void StopAll();
-    void SetMasterVolume(float volume);
-    float GetInputMeter();
-    float GetOutputMeter();
 
-    void LoadSlot(SoundboardSlot slot);
+    Task PreviewFileAsync(string filePath, float volume = 1.0f, CancellationToken cancellationToken = default);
+    void StopPreview();
+
     bool IsSlotPlaying(int slotNumber);
-    IReadOnlyList<AudioDeviceInfo> GetOutputDevices();
-    IReadOnlyList<AudioDeviceInfo> GetInputDevices();
-    void SelectOutputDevice(string id);
-    void SelectInputDevice(string? id);
+    void SetSlotVolume(int slotNumber, float volume);
 
-    /// <summary>Seçili çıkış aygıtı açık ve sesi çekiyorsa true; açılamadıysa false.</summary>
-    bool IsOutputActive { get; }
-
-    bool MicrophoneMuted { get; set; }
+    float MasterVolume { get; set; }
+    float MicGain { get; set; }
+    bool IsMicMuted { get; set; }
+    bool AreEffectsEnabled { get; set; }
     float DuckingAmount { get; set; }
-    void ApplyVoicePreset(VoicePreset? preset);
+    bool IsVirtualCableActive { get; }
+    bool IsMonitoring { get; }
+    VoicePreset? ActivePreset { get; }
 
-    /// <summary>Favori slotun çalınan sesinde geçen süre; çalmıyorsa sıfır.</summary>
-    TimeSpan GetSlotPosition(int slotNumber);
+    void ApplyVoicePreset(VoicePreset preset);
+    void StartMonitoring();
+    void StopMonitoring();
 
-    /// <summary>Mikrofon kazancı (0.0 - 1.0); ducking ve susturma bunun üzerine uygulanır.</summary>
-    float MicrophoneVolume { get; set; }
-
-    /// <summary>
-    /// Kütüphanedeki bir sesi favoriye atamadan hemen çalar. Farklı sesler aynı anda çalabilir; aynı ses yeniden
-    /// çalınırsa baştan başlar. Favorilerle aynı mikser, ducking ve limiter yolundan geçer; <see cref="StopAll"/> durdurur.
-    /// Dosya çağıran iş parçacığında çözülür; arayüzden çağrılırken arka plana alınmalıdır.
-    /// </summary>
-    void PlayTrack(AudioTrack track);
-    void StopTrack(int audioTrackId);
-    bool IsTrackPlaying(int audioTrackId);
-
-    event EventHandler<int>? SlotStopped;
-
-    /// <summary>
-    /// Aygıt hatalarını (çıkış/mikrofon açılamadı, aygıt çıkarıldı) Türkçe mesajla bildirir.
-    /// </summary>
-    event EventHandler<string>? EngineError;
+    event EventHandler<AudioMeterReadingDto>? MeterUpdated;
+    event EventHandler<SlotPlaybackStateDto>? SlotStateChanged;
+    event EventHandler<SlotPlaybackStateDto>? SlotProgressChanged;
 }
