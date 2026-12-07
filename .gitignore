@@ -15,9 +15,15 @@
 *.log
 *.tmp
 
-# Sensitive configuration and local database
-appsettings.json
+# Sensitive configuration, API keys, and local database
+appsettings.local.json
+appsettings.secrets.json
+secrets.json
+*.env
+*.key
 micbridge.db
+*.db
 *.db-shm
 *.db-wal
+*.sqlite*
 DevExpress_License.txt
