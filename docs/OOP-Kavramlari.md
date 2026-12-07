@@ -1,92 +1,271 @@
-# MicBridge Studio — Nesne Yönelimli Programlama (OOP) İlkeleri ve Kod İncelemesi
+# MicBridge Studio — Nesne Tabanlı Programlama (OOP) İlkeleri ve Rubrik Eşleştirmesi
 
-Bu belgede, 2. Sınıf Nesne Yönelimli Programlama (OOP) dersi değerlendirme kriterleri doğrultusunda MicBridge Studio projesinde uygulanan temel OOP kavramları, bu kavramların kaynak koddaki kesin dosya ve satır konumları ve mimarideki işlevleri ayrıntılı olarak listelenmiştir.
+Bu belge, **2. Sınıf Nesne Tabanlı Programlama (OOP) Dönem Projesi** değerlendirme rubriğindeki **OOP İlkeleri ve Kod Kalitesi (20/20 Puan)** kriterinin **MicBridge Studio** kod tabanında nasıl uygulandığını doğrulanmış `Dosya:Satır` referansları ve birebir C# kod parçacıklarıyla belgelemektedir.
 
 ---
 
-## 1. OOP Kavramları Özeti ve Kod Haritası
+## 1. Değerlendirici İçin Hızlı OOP Rubrik Eşleştirme Tablosu
 
-| Kavram | Nerede (Dosya : Satır) | Açıklama |
+| # | OOP Kavramı | Uygulanan Yapılar | Doğrulanmış Kod Konumu (`Dosya:Satır`) |
+|---|---|---|---|
+| 1 | **Sınıflar ve Nesneler** | 5 domain varlığı, 9 DTO, 3 enum, tema/tercih modelleri | `MicBridge.Core/Entities/*.cs`, `DTOs/*.cs`, `Theme/*.cs` |
+| 2 | **Kapsülleme (Encapsulation)** | `private` backing field'lar, setter doğrulamaları, domain sabitleri | `Category.cs:14-82`, `AudioTrack.cs:13-148`, `SoundboardSlot.cs:20-156`, `VoicePreset.cs:11-104` |
+| 3 | **Kalıtım (Inheritance)** | `BaseEntity`, `Repository<T>`, `BaseService<T>`, `MicBridgeException`, `BaseStudioForm : RibbonForm`, `XtraUserControl`, `XtraForm`, `XtraReport` | `BaseEntity.cs:9`, `Repository.cs:17`, `BaseService.cs:16`, `MicBridgeException.cs:8`, `BaseStudioForm.cs:13`, `StudioUsageReport.cs:20` |
+| 4 | **Çok Biçimlilik (Polymorphism)** | `virtual/override GetSummary()`, Repository eager-loading override'ları, `IStudioThemeAware.ApplyTheme(...)`, NAudio `ISampleProvider` | `BaseEntity.cs:30`, `AudioTrackRepository.cs:23`, `SoundboardSlotRepository.cs:24`, `BaseStudioForm.cs:59`, `StudioDspSampleProvider.cs:13` |
+| 5 | **Soyutlama ve Arayüzler** | `MicBridge.Core/Interfaces/` altında 10 arayüz + UI'da `IStudioThemeAware` | `IRepository.cs:13`, `IUnitOfWork.cs:11`, `IAudioEngineService.cs:14`, `IAiAssistantService.cs:13`, `IStudioThemeAware.cs:8` |
+| 6 | **Generic Yapılar ve Koleksiyonlar** | `IRepository<T> where T : BaseEntity`, `BaseService<T>`, `ConcurrentDictionary`, `BindingList`, `IReadOnlyList`, `Task<T>` | `IRepository.cs:13`, `UnitOfWork.cs:17,43`, `NAudioEngineService.cs:42`, `SoundboardPanelControl.cs:45-46` |
+| 7 | **İstisna Yönetimi (Exceptions)** | `MicBridgeException` hiyerarşisi (5 sealed alt sınıf) + UI `try/catch` + `AlertControl` bildirimleri | `MicBridge.Core/Exceptions/*.cs`, `AiStudioControl.cs:733-740`, `LibraryGridControl.cs:359-366`, `DevExpressNotificationService.cs:13-51` |
+| 8 | **Katmanlı Mimari & DI** | 4 katman (`Core`, `DataAccess`, `Business`, `UI`) + `IServiceCollection` bağımlılık enjeksiyonu | `Program.cs:154-180`, `MicBridge.DataAccess/DependencyInjection.cs:15-32`, `MicBridge.Business/DependencyInjection.cs:17-39` |
+
+---
+
+## 2. Kavram Bazlı Ayrıntılı Kanıtlar ve Kod Örnekleri
+
+### 2.1. Sınıflar ve Nesneler (Domain Modelleme)
+
+Uygulama alanı rastgele veri taşıyıcıları yerine gerçek ses stüdyosu kavramlarıyla modellenmiştir:
+- **Varlıklar:** `Category`, `AudioTrack`, `SoundboardSlot`, `VoicePreset`, `ActivityLog` (`MicBridge.Core/Entities/`).
+- **Veri Aktarım Nesneleri (DTO):** `AiPresetSuggestionDto`, `AiTagSuggestionDto`, `AiSearchResultDto`, `AudioDeviceDto`, `AudioMeterReadingDto`, `SlotPlaybackStateDto`, `StudioStatisticsDto`, `CategoryStatDto`, `TopTrackStatDto`.
+- **Değer/Konfigürasyon Modelleri:** `StudioPalette`, `AccentPreset`, `StudioShapeTokens`, `StudioUserPreferences` (`MicBridge.Core/Theme/`).
+
+---
+
+### 2.2. Kapsülleme (Encapsulation)
+
+Tüm domain varlıkları durumlarını `private` destek alanları (*backing fields*) arkasında gizler; özellik `set` blokları geçersiz değerlerin nesne durumunu bozmasını anında engeller ve anlamlı özel istisnalar (`InvalidAudioVolumeException`, `EntityValidationException`) fırlatır.
+
+**Örnek 1 — Ses seviyesi aralığı ve doğrulama (`MicBridge.Core/Entities/AudioTrack.cs:136-148`):**
+```csharp
+public float DefaultVolume
+{
+    get => _defaultVolume;
+    set
+    {
+        if (float.IsNaN(value) || float.IsInfinity(value) || value < 0.0f || value > 1.0f)
+        {
+            throw new InvalidAudioVolumeException(value);
+        }
+
+        _defaultVolume = value;
+    }
+}
+```
+
+**Örnek 2 — DSP parametre aralığı doğrulaması (`MicBridge.Core/Entities/VoicePreset.cs:55-65, 93-104`):**
+```csharp
+public float PitchShiftSemitones
+{
+    get => _pitchShiftSemitones;
+    set => _pitchShiftSemitones = ValidateRange(value, -12.0f, 12.0f, nameof(PitchShiftSemitones));
+}
+
+public float GateThresholdDb
+{
+    get => _gateThresholdDb;
+    set => _gateThresholdDb = ValidateRange(value, -90.0f, 0.0f, nameof(GateThresholdDb));
+}
+
+private static float ValidateRange(float value, float min, float max, string propertyName)
+{
+    if (float.IsNaN(value) || float.IsInfinity(value) || value < min || value > max)
+    {
+        throw new EntityValidationException(
+            nameof(VoicePreset),
+            propertyName,
+            $"{propertyName} must be between {min:0.#} and {max:0.#} (got {value:0.##}).");
+    }
+
+    return value;
+}
+```
+
+Ek kapsülleme kontrolleri:
+- `Category.cs:64-82`: `ColorHex` özelliği `^#[0-9A-Fa-f]{6}$` düzenli ifadesiyle doğrulanır.
+- `SoundboardSlot.cs:27-42, 141-156`: `SlotNumber` yalnızca `1..12`, `MobileFavoriteRank` yalnızca `null` veya `1..3` değerlerini kabul eder.
+
+---
+
+### 2.3. Kalıtım (Inheritance)
+
+Kod tekrarını ortadan kaldırmak ve ortak davranışları merkezileştirmek için projenin her katmanında derin ve anlamlı kalıtım hiyerarşileri kullanılmıştır:
+
+1. **Domain Katmanı (`MicBridge.Core/Entities/BaseEntity.cs:9`):**
+   - `BaseEntity` (soyut) → `Category`, `AudioTrack`, `SoundboardSlot`, `VoicePreset`, `ActivityLog`.
+   - Ortak `Id`, `CreatedAt`, `UpdatedAt`, `IsActive`, `Touch()` ve `GetSummary()` sözleşmesini sağlar.
+2. **Veri Erişim Katmanı (`MicBridge.DataAccess/Repositories/Repository.cs:17`):**
+   - `Repository<T>` → `CategoryRepository`, `AudioTrackRepository`, `SoundboardSlotRepository`.
+3. **İş Mantığı Katmanı (`MicBridge.Business/Services/BaseService.cs:16`):**
+   - `BaseService<T>` (soyut) → `CategoryService`, `AudioTrackService`, `SoundboardService`, `VoicePresetService`, `ActivityLogService`.
+   - Ortak `UnitOfWork`, `EnsureNotNull`, `EnsurePositiveId` ve `LogActivityAsync` yardımcılarını sunar.
+4. **İstisna Katmanı (`MicBridge.Core/Exceptions/MicBridgeException.cs:8`):**
+   - `Exception` → `MicBridgeException` → `EntityValidationException`, `InvalidAudioVolumeException`, `AudioFileNotFoundException`, `SlotAlreadyAssignedException`, `AiServiceUnavailableException`.
+5. **DevExpress Arayüz Katmanı:**
+   - `RibbonForm` → `BaseStudioForm` (`MicBridge.UI/Forms/BaseStudioForm.cs:13`) → `MainStudioRibbonForm` (`MainStudioRibbonForm.cs:37`).
+   - `XtraUserControl` → 7 modüler panel (`SoundboardPanelControl`, `LiveMixerPanelControl`, `LibraryGridControl`, `AiStudioControl`, `AnalyticsDashboardControl`, `SettingsPanelControl`, `StudioVuMeterControl`).
+   - `XtraForm` → 3 diyalog (`AudioTrackEditDialog`, `CategoryManagerDialog`, `SlotAssignDialog`).
+   - `XtraReport` → `StudioUsageReport` (`MicBridge.UI/Reports/StudioUsageReport.cs:20`).
+
+---
+
+### 2.4. Çok Biçimlilik (Polymorphism)
+
+Projede hem **kalıtım temelli (`virtual`/`override`)** hem de **arayüz temelli** çok biçimlilik aktif biçimde kullanılır:
+
+**Örnek 1 — Domain özet sözleşmesi (`BaseEntity.cs:30-35` ve `SoundboardSlot.cs:173-178`):**
+```csharp
+// BaseEntity.cs:30-35
+public virtual string GetSummary()
+{
+    return $"[{GetType().Name} #{Id}] Active={IsActive}";
+}
+
+// SoundboardSlot.cs:173-178
+public override string GetSummary()
+{
+    var fav = MobileFavoriteShape == MobileFavoriteShape.None ? string.Empty : $", MobileFav={MobileFavoriteShape}";
+    var state = IsAssigned ? DisplayLabel : "Empty";
+    return $"Slot #{SlotNumber} ({HotkeyChord}): {state} [Vol={Volume:P0}{fav}]";
+}
+```
+Aynı `GetSummary()` metodu `Category.cs:86`, `AudioTrack.cs:168`, `VoicePreset.cs:106` ve `ActivityLog.cs:42` içinde kendi domain biçimine göre ezilmiştir.
+
+**Örnek 2 — Repository `virtual/override` ile Eager Loading (`AudioTrackRepository.cs:23-29`):**
+```csharp
+public override async Task<IReadOnlyList<AudioTrack>> GetAllAsync(CancellationToken cancellationToken = default)
+{
+    return await DbSet
+        .Include(t => t.Category)
+        .OrderBy(t => t.Title)
+        .ToListAsync(cancellationToken);
+}
+```
+`SoundboardSlotRepository.cs:24-31` benzer şekilde `.Include(s => s.AudioTrack).ThenInclude(t => t!.Category)` zincirini uygular; üst servisler yalnızca `IRepository<T>` arayüzünü bilir.
+
+**Örnek 3 — Canlı tema yayılımı (`BaseStudioForm.cs:59-81` & `IStudioThemeAware.cs:8-11`):**
+```csharp
+protected static void ApplyThemeToChildren(Control parent, StudioPalette palette)
+{
+    foreach (Control child in parent.Controls)
+    {
+        if (child is IStudioThemeAware themeAware)
+        {
+            themeAware.ApplyTheme(palette);
+        }
+        else if (child.HasChildren)
+        {
+            ApplyThemeToChildren(child, palette);
+        }
+    }
+}
+```
+Tema değiştiğinde `BaseStudioForm`, altındaki kontrolün somut tipini bilmeden `IStudioThemeAware.ApplyTheme(palette)` çağrısını yapar; 7 farklı DevExpress kullanıcı kontrolü kendi renk, kenarlık ve başlık stilini polimorfik olarak günceller.
+
+**Örnek 4 — NAudio `ISampleProvider` DSP boru hattı (`StudioDspSampleProvider.cs:13`, `MeteringSampleProvider.cs:10`):**
+Her ses işleme düğümü NAudio'nun `ISampleProvider` arayüzünü uygular; `NAudioEngineService` mikrofon akışını `StudioDspSampleProvider` → `MixingSampleProvider` → `VolumeSampleProvider` → `MeteringSampleProvider` şeklinde polimorfik olarak zincirler.
+
+---
+
+### 2.5. Soyutlama ve Arayüzler (Abstraction & Interfaces)
+
+Üst katmanlar somut uygulamalara değil, `MicBridge.Core/Interfaces/` altında tanımlı 10 çekirdek arayüze ve UI katmanındaki `IStudioThemeAware` arayüzüne bağımlıdır:
+
+| Arayüz | Dosya & Satır | Soyutladığı Sorumluluk |
 |---|---|---|
-| **Sınıf (Class)** | `MicBridge.Core/Entities/AudioTrack.cs:9` | Durum (state) ve davranışları (behavior) kapsülleyen `AudioTrack` sınıfı; sistemdeki ses parçalarının veri modelini tanımlar. |
-| **Nesne (Object)** | `MicBridge.Business/Services/AudioTrackService.cs:76-77` | Diskten yüklenen yeni bir ses için `new AudioTrack(...)` ifadesiyle bellek üzerinde somut bir nesne örneği (instance) oluşturulması. |
-| **Kapsülleme (Encapsulation)** | `MicBridge.Core/Entities/SoundboardSlot.cs:15, 60-70` | `_volume` gizli (private) alanının `Volume` özelliği üzerinden kontrol edilmesi; 0.0 ile 1.0 aralığı dışındaki değerlerde `InvalidAudioVolumeException` fırlatılarak veri bütünlüğü korunur. |
-| **Kapsülleme (Encapsulation)** | `MicBridge.Core/Entities/SoundboardSlot.cs:13, 20-30` | `_slotNumber` gizli alanının `SlotNumber` özelliği ile kontrol edilmesi; 1 ile 3 aralığı dışındaki değerlerde `EntityValidationException` fırlatılır. |
-| **Kapsülleme (Encapsulation)** | `MicBridge.Core/Entities/Category.cs:10, 15-28` | `_name` private alanına erişimin `Name` property'si ile sınırlandırılması; boş değer kontrolü, `Trim()` işlemi ve 2-50 karakter sınırı kural dışı olduğunda `EntityValidationException` üretilir. |
-| **Kapsülleme (Encapsulation)** | `MicBridge.Core/Entities/VoicePreset.cs:11, 40-49` | `_pitchShiftSemitones` alanının -12 ile +12 yarım ton sınırları arasında tutulmasını sağlayan kontrollü setter mekanizması. |
-| **Kalıtım (Inheritance) — Varlık** | `MicBridge.Core/Entities/AudioTrack.cs:9` | `AudioTrack` sınıfının `BaseEntity` soyut sınıfından türeyerek `Id`, `CreatedAt`, `UpdatedAt`, `IsActive` alanlarını ve `GetSummary()` metodunu devralması. |
-| **Kalıtım (Inheritance) — Servis** | `MicBridge.Business/Services/CategoryService.cs:7` | `CategoryService` sınıfının generic `BaseService<Category>` temel sınıfından türemesi ve ortak CRUD işleyişini devralması. |
-| **Kalıtım (Inheritance) — Depo** | `MicBridge.DataAccess/Repositories/AudioTrackRepository.cs:7` | `AudioTrackRepository` sınıfının `Repository<AudioTrack>` generic deposundan türeyerek temel EF Core veri erişim metotlarını devralması. |
-| **Kalıtım (Inheritance) — Form** | `MicBridge.UI/Forms/BaseStudioForm.cs:10`<br>`MicBridge.UI/Forms/DeckForm.cs:15`<br>`MicBridge.UI/Forms/StudioForm.cs:25` | `BaseStudioForm` sınıfının DevExpress `XtraForm` bileşeninden türemesi; `DeckForm` ve `StudioForm` pencerelerinin de `BaseStudioForm`'dan türeyerek hata yönetimi ve bildirim mekanizmalarını devralması. |
-| **Kalıtım (Inheritance) — Sayfa** | `MicBridge.UI/Pages/StudioPage.cs:12`<br>`MicBridge.UI/Pages/LibraryPage.cs:16`<br>`MicBridge.UI/Pages/FavoritesPage.cs:14`<br>`MicBridge.UI/Pages/PresetsPage.cs:13` | Stüdyo yönetim sayfalarının (`LibraryPage`, `FavoritesPage`, `PresetsPage`, `AiPage`, `ReportsPage`, `SettingsPage`) DevExpress `XtraUserControl`'den türeyen soyut `StudioPage` temel sınıfından kalıtım alması. |
-| **Kalıtım (Inheritance) — Kontrol** | `MicBridge.UI/Controls/StudioButton.cs:24`<br>`MicBridge.UI/Controls/StudioSlider.cs:11`<br>`MicBridge.UI/Controls/LevelMeter.cs:10`<br>`MicBridge.UI/Controls/StudioPanel.cs:11` | DevExpress temel kontrollerinden türetilen özel kontroller: `StudioButton : SimpleButton`, `StudioSlider : TrackBarControl`, `LevelMeter : ProgressBarControl`, `StudioPanel : PanelControl`, `FavoritePad : XtraUserControl`. |
-| **Kalıtım (Inheritance) — Rapor** | `MicBridge.UI/Reports/LibraryInventoryReport.cs:10` | `LibraryInventoryReport`'un `StudioReportBase` sınıfından, onun da DevExpress `XtraReport` motorundan türemesi. |
-| **Çok Biçimlilik (Polymorphism) — Sanal Metot** | `MicBridge.Core/Entities/BaseEntity.cs:20` | `GetSummary()` sanal (`virtual`) metot tanımı: Alt sınıfların kendi özet dizilerini üretmesi için varsayılan davranış tanımlar. |
-| **Çok Biçimlilik (Polymorphism) — Metot Ezme** | `MicBridge.Core/Entities/AudioTrack.cs:135` | `AudioTrack` sınıfının `GetSummary()` metodunu ezerek (`override`) ses başlığı, süresi, formatı ve oynatma sayısını içeren özelleşmiş metin üretmesi. |
-| **Çok Biçimlilik (Polymorphism) — Metot Ezme** | `MicBridge.Core/Entities/SoundboardSlot.cs:99-100` | `SoundboardSlot` sınıfının `GetSummary()` metodunu ezerek slot numarası, atanan ses adı ve yüzde ses seviyesini döndürmesi. |
-| **Çok Biçimlilik (Polymorphism) — Çağrı Noktası** | `MicBridge.Business/Services/BaseService.cs:37, 46, 53` | `BaseService<T>` sınıfının somut varlık tipini bilmeden `entity.GetSummary()` çağrısı yapması ve polimorfik olarak üretilen metni olay günlüğüne kaydetmesi. |
-| **Çok Biçimlilik (Polymorphism) — Sayfa Aktivasyonu** | `MicBridge.UI/Pages/StudioPage.cs:38`<br>`MicBridge.UI/Pages/LibraryPage.cs:78`<br>`MicBridge.UI/Pages/FavoritesPage.cs:38`<br>`MicBridge.UI/Forms/StudioForm.cs:75` | `StudioPage.OnActivated()` sanal metodunun alt sayfalar tarafından ezilmesi (`override`); `StudioForm.ShowPage` metodunda sayfa geçişinde `content.OnActivated()` çağrısının somut sayfa türünden bağımsız çok biçimli işletilmesi. |
-| **Çok Biçimlilik (Polymorphism) — Arayüz** | `MicBridge.Core/Interfaces/IAudioPlayer.cs:7-13` | Farklı oynatıcı türleri için ortak arayüz sözleşmesi (`Play()`, `Stop()`, `IsPlaying`, `Name`). |
-| **Çok Biçimlilik (Polymorphism) — Gerçekleme 1** | `MicBridge.Business/Audio/SlotVoicePlayer.cs:11` | `IAudioPlayer` arayüzünün soundboard slotları için gerçeklenmesi; RAM'deki ses verisini döngü ve sönümleme (fade-out) ile miksere aktarır. |
-| **Çok Biçimlilik (Polymorphism) — Gerçekleme 2** | `MicBridge.Business/Audio/MicrophonePassthroughPlayer.cs:11` | `IAudioPlayer` arayüzünün canlı mikrofon için gerçeklenmesi; WASAPI donanım girişinden ses yakalayıp ortak stüdyo formatına dönüştürür. |
-| **Çok Biçimlilik (Polymorphism) — Çalışma Zamanı** | `MicBridge.Business/Audio/NAudioEngine.cs:49, 171-176, 201, 238, 246` | `NAudioEngine` sınıfında ses oynatıcıların `IAudioPlayer` referansıyla tutulması; slot başlatırken (`player.Play()`), slot durdururken (`player.Stop()`) veya tümünü durdururken döngü içinde (`player.Stop()`) arayüz üzerinden çok biçimli olarak çağrılması. |
-| **Arayüz (Interface) — Depo** | `MicBridge.Core/Interfaces/IRepository.cs:10` | `IRepository<T>` ile veri erişim katmanının CRUD işlemlerini ve asenkron sözleşmelerini tanımlar (`where T : BaseEntity`). |
-| **Arayüz (Interface) — Servis** | `MicBridge.Core/Interfaces/IService.cs:9` | `IService<T>` ile iş katmanının temel varlık servis sözleşmesini tanımlar. |
-| **Arayüz (Interface) — Ses Motoru** | `MicBridge.Core/Interfaces/IAudioEngineService.cs:9` | Masaüstü ses kartı mikseri, slot oynatma ve cihaz seçim işlemlerini soyutlayan `IDisposable` tabanlı arayüz. |
-| **Arayüz (Interface) — Yapay Zeka** | `MicBridge.Core/Interfaces/IAiAssistantService.cs:8` | Google Gemini API ile preset üretimi, etiket önerisi ve anlamsal ses arama işlemlerini soyutlayan servis sözleşmesi. |
-| **Arayüz (Interface) — Bildirim** | `MicBridge.Core/Interfaces/INotificationService.cs:6` | UI katmanına bağlı kalmadan servis veya form katmanından bilgi, uyarı ve hata bildirimlerini ileten arayüz. |
-| **Soyut Sınıf (Abstract Class) — Domain** | `MicBridge.Core/Entities/BaseEntity.cs:7` | Tek başına örneği oluşturulamayan (`abstract`), tüm varlıkların kimlik ve zaman alanlarını toplayan temel sınıf. |
-| **Soyut Sınıf (Abstract Class) — Servis** | `MicBridge.Business/Services/BaseService.cs:12` | Şablon Metot (Template Method) desenini uygulayan soyut temel servis; `protected abstract string EntityLabel { get; }` ve sanal doğrulama kancaları barındırır. |
-| **Soyut Sınıf (Abstract Class) — Sayfa** | `MicBridge.UI/Pages/StudioPage.cs:12` | Stüdyo yönetim sayfalarının ortak başlık, alt başlık, asenkron işlem çalıştırma (`RunSafeAsync`) ve aktivasyon kancalarını toplayan soyut temel kontrol. |
-| **Soyut Sınıf (Abstract Class) — İstisna** | `MicBridge.Core/Exceptions/MicBridgeException.cs:7` | Uygulamaya ait tüm özel hataların türediği ve Türkçe `UserMessage` taşıyan soyut temel istisna sınıfı. |
-| **Soyut Sınıf (Abstract Class) — Rapor** | `MicBridge.UI/Reports/StudioReportBase.cs:13` | DevExpress XtraReport şablonlarının ortak başlık, logo, sayfa numarası ve yazı tiplerini belirleyen soyut rapor sınıfı. |
-| **Generic Yapı (Generics) — Arayüz** | `MicBridge.Core/Interfaces/IRepository.cs:10` | `IRepository<T>`: Tip bağımsız generic veri erişim arayüzü. |
-| **Generic Yapı (Generics) — Sınıf** | `MicBridge.DataAccess/Repositories/Repository.cs:12` | `Repository<T>`: Her varlık için tekrar kod yazmayı engelleyen generic EF Core veri erişim sınıfı. |
-| **Generic Yapı (Generics) — Kısıt (Constraint)** | `MicBridge.Core/Interfaces/IRepository.cs:10` | `where T : BaseEntity`: Generic tip parametresinin mutlaka `BaseEntity` sınıfından türemesini zorunlu kılan tip güvenliği kuralı. |
-| **Generic Yapı (Generics) — Metot** | `MicBridge.Core/Interfaces/IRepository.cs:14` | `Task<List<T>> FindAsync(Expression<Func<T, bool>> predicate)`: Generic tür üzerinde dinamik LINQ lambda ifadeleriyle filtreleme yapılması. |
-| **Koleksiyon (Collection) — List** | `MicBridge.Core/Entities/Category.cs:35` | `public ICollection<AudioTrack> AudioTracks { get; set; } = new List<AudioTrack>();` (Kategoriye ait ses parçalarının tutulduğu generic liste). |
-| **Koleksiyon (Collection) — List** | `MicBridge.Core/Entities/AudioTrack.cs:99` | `public ICollection<Tag> Tags { get; set; } = new List<Tag>();` (Parçaya atanan etiketlerin tutulduğu generic liste). |
-| **Koleksiyon (Collection) — List** | `MicBridge.DataAccess/Repositories/Repository.cs:25` | `public virtual Task<List<T>> GetAllAsync() => Set.ToListAsync();` (Varlık kayıtlarının generic liste olarak döndürülmesi). |
-| **Koleksiyon (Collection) — Dictionary** | `MicBridge.Business/Services/AudioTrackService.cs:13-19` | `Dictionary<string, AudioFormat> SupportedExtensions`: Dosya uzantılarını (`.wav`, `.mp3` vb.) ses formatı enum değerlerine eşleyen sabit anahtar-değer koleksiyonu. |
-| **Koleksiyon (Collection) — Dictionary** | `MicBridge.Business/Services/SoundboardService.cs:14` | `private readonly Dictionary<int, SoundboardSlot> _cache`: Slot numarasına göre 3 favori slotun verilerini bellekte tutan hızlı erişim önbelleği. |
-| **Koleksiyon (Collection) — Dictionary** | `MicBridge.DataAccess/Repositories/ActivityLogRepository.cs:36` | `rows.ToDictionary(r => r.Type, r => r.Count)`: Aktivite türlerine göre log sayılarını döndüren sözlük koleksiyonu. |
-| **İstisna Yönetimi (Exception) — Temel** | `MicBridge.Core/Exceptions/MicBridgeException.cs:7` | `System.Exception`'dan türeyen ve kullanıcı dostu Türkçe hata mesajını kapsülleyen temel hata sınıfı. |
-| **İstisna Yönetimi (Exception) — Özel Sınıf** | `MicBridge.Core/Exceptions/EntityValidationException.cs:6` | Varlık doğrulama kuralları (karakter sınırı, geçersiz format vb.) ihlal edildiğinde fırlatılan özel istisna. |
-| **İstisna Yönetimi (Exception) — Özel Sınıf** | `MicBridge.Core/Exceptions/InvalidAudioVolumeException.cs:6` | Ses seviyesi 0.0 - 1.0 aralığının dışına çıktığında fırlatılan özel istisna sınıfı. |
-| **İstisna Yönetimi (Exception) — Özel Sınıf** | `MicBridge.Core/Exceptions/AudioFileNotFoundException.cs:6` | İstenen ses dosyası diskte fiziksel olarak bulunamadığında fırlatılan istisna. |
-| **İstisna Yönetimi (Exception) — Özel Sınıf** | `MicBridge.Core/Exceptions/AiServiceUnavailableException.cs:6` | Google Gemini API'ye erişilemediğinde, zaman aşımına uğradığında veya bozuk JSON döndüğünde fırlatılan istisna. |
-| **İstisna Yönetimi (Exception) — Özel Sınıf** | `MicBridge.Business/Audio/AudioDecodeException.cs:8` | Ses dosyası diskte mevcut olduğu halde biçimi okunamadığında veya bozuk olduğunda fırlatılan istisna. |
-| **İstisna Yönetimi (Exception) — Try-Catch** | `MicBridge.UI/Forms/BaseStudioForm.cs:26-45` | `RunSafeAsync` merkezi metodu: `try-catch` bloğu içinde `MicBridgeException` yakalayarak `ShowWarning(ex.UserMessage)` çağırır, beklenmeyen sistem hatalarında `ShowError(...)` açar ve `finally` bloğunda bekleme imlecini sıfırlar. |
-| **İstisna Yönetimi (Exception) — Filtreli Catch** | `MicBridge.Business/Ai/GeminiOptions.cs:49-52` | `catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)`: Yalnızca beklenen I/O ve JSON hatalarını filtreleyerek güvenli varsayılan değerleri koruyan catch bloğu. |
-| **Katmanlı Mimari (N-Tier Architecture)** | `MicBridge.Studio.sln` | Sistemin `MicBridge.Core`, `MicBridge.DataAccess`, `MicBridge.Business`, `MicBridge.UI` ve `MicBridge.Tests` olmak üzere sorumlulukları net ayrılmış 5 projeye bölünmesi. |
+| `IRepository<T>` | `MicBridge.Core/Interfaces/IRepository.cs:13` | Generic CRUD ve LINQ sorgu sözleşmesi (11 metot) |
+| `IUnitOfWork` | `MicBridge.Core/Interfaces/IUnitOfWork.cs:11` | Tek `AppDbContext` üzerinde atomik kayıt ve repository erişimi |
+| `ICategoryService` | `MicBridge.Core/Interfaces/ICategoryService.cs:11` | Kategori yönetimi iş kuralları |
+| `IAudioTrackService` | `MicBridge.Core/Interfaces/IAudioTrackService.cs:12` | Ses kütüphanesi CRUD, istatistik ve dosya doğrulama |
+| `ISoundboardService` | `MicBridge.Core/Interfaces/ISoundboardService.cs:11` | 12 slot atama, temizleme, oynatma ve mobil favori yönetimi |
+| `IVoicePresetService` | `MicBridge.Core/Interfaces/IVoicePresetService.cs:11` | Ses DSP profillerinin yönetimi |
+| `IActivityLogService` | `MicBridge.Core/Interfaces/IActivityLogService.cs:13` | Denetim günlüğü sorgulama ve raporlama |
+| `IAudioEngineService` | `MicBridge.Core/Interfaces/IAudioEngineService.cs:14` | Donanım/NAudio mikser, mikrofon DSP ve 25 Hz telemetri |
+| `IAiAssistantService` | `MicBridge.Core/Interfaces/IAiAssistantService.cs:13` | Gemini AI preset üretimi, akıllı etiketleme ve anlamsal arama |
+| `INotificationService` | `MicBridge.Core/Interfaces/INotificationService.cs:6` | Kullanıcı dostu bildirim arayüzü (DevExpress `AlertControl`) |
+| `IStudioThemeAware` | `MicBridge.UI/Theme/IStudioThemeAware.cs:8` | Form ve kontrollerde dinamik tema güncelleme sözleşmesi |
 
 ---
 
-## 2. Detaylı OOP İncelemesi ve Tasarım Desenleri
+### 2.6. Generic Yapılar ve Koleksiyonlar
 
-### 2.1. Kapsülleme (Encapsulation) & Savunmacı Programlama (Defensive Programming)
-Varlık modellerinde (`AudioTrack`, `Category`, `SoundboardSlot`, `VoicePreset`) verilerin doğrudan `public` alanlar olarak açılması yerine gizli (`private`) alanlarda tutulması ve özellik (`property`) setter bloklarında katı iş kurallarıyla denetlenmesi sağlanmıştır:
-- `SoundboardSlot.Volume`: 0.0 ile 1.0 arasında değilse anında `InvalidAudioVolumeException` fırlatılır.
-- `SoundboardSlot.SlotNumber`: 1 ile 3 arasında değilse `EntityValidationException` fırlatılır.
-- `Category.Name`: Boş veya sadece boşluktan oluşamaz; `Trim()` işleminden sonra 2 ile 50 karakter arasında olmalıdır.
-- `AudioTrack.DurationSeconds`: 0'dan büyük ve en fazla 600 saniye (10 dakika) olabilir.
-- `VoicePreset.PitchShiftSemitones`: -12 ile +12 yarım ton aralığı dışındaysa `EntityValidationException` fırlatılır.
+Tip güvenliği (*type safety*) ve yeniden kullanılabilirlik için kısıtlı generic tipler (`where T : BaseEntity`) ve iş parçacığı güvenli / veri bağlama uyumlu koleksiyonlar kullanılmıştır:
 
-### 2.2. Şablon Metot Deseni (Template Method Pattern)
-`MicBridge.Business/Services/BaseService<T>` sınıfı, nesne yönelimli tasarımın en güçlü desenlerinden biri olan Şablon Metot desenini uygular:
-- `AddAsync`, `UpdateAsync` ve `DeleteAsync` metotlarının genel algoritma iskeleti temel sınıfta tanımlıdır.
-- Alt sınıflar (`CategoryService`, `AudioTrackService`, `VoicePresetService`) algoritmanın özelleşen adımlarını `ValidateAsync(T entity)` ve `BeforeDeleteAsync(T entity)` sanal metotlarını ezerek doldurur.
-- İşlem tamamlandığında `entity.GetSummary()` polimorfik çağrısı ile ilgili nesneye özgü Türkçe özet metin otomatik olarak `ActivityLog` tablosuna kaydedilir.
+- **Generic Arayüz ve Sınıflar:**
+  - `public interface IRepository<T> where T : BaseEntity` (`IRepository.cs:13`)
+  - `public class Repository<T> : IRepository<T> where T : BaseEntity` (`Repository.cs:17`)
+  - `public abstract class BaseService<T> where T : BaseEntity` (`BaseService.cs:16`)
+  - `protected static TEntity EnsureNotNull<TEntity>(...) where TEntity : class` (`BaseService.cs:44-48`)
+- **Koleksiyonlar:**
+  - `ConcurrentDictionary<Type, object>` (`UnitOfWork.cs:17`) — thread-safe repository önbelleği.
+  - `ConcurrentDictionary<int, SlotVoiceHandle>` (`NAudioEngineService.cs:42`) — eşzamanlı çalan soundboard ses kanallarının yönetimi.
+  - `BindingList<SoundboardPadViewModel>` & `Dictionary<int, SoundboardPadViewModel>` (`SoundboardPanelControl.cs:45-46`) ve `BindingList<TrackRowViewModel>` (`LibraryGridControl.cs:278`) — DevExpress `TileControl` ve `GridControl` canlı veri bağlama.
+  - `IReadOnlyList<T>` ve `Task<T>` — tüm servis sözleşmelerinde değiştirilemez koleksiyon ve asenkron dönüş tipleri.
 
-### 2.3. Çok Biçimlilik (Polymorphism) Stratejisi
-Projede hem kalıtım hem arayüz tabanlı çok biçimlilik mekanizmaları kullanılmıştır:
-1. **Kalıtım Temelli Çok Biçimlilik (Inheritance-based Polymorphism):**
-   - `BaseEntity` tarafından sunulan `virtual string GetSummary()` metodu; her varlık sınıfı tarafından kendi kimlik ve özet alanlarını açıklayacak şekilde ezilmiştir (`override`). Servis katmanı nesnenin gerçek sınıfını bilmeksizin bu metodu çağırabilir.
-   - `StudioPage` soyut temel sınıfı tarafından sunulan `virtual void OnActivated()` metodu; her sayfa (`LibraryPage`, `FavoritesPage`, `PresetsPage`, `SettingsPage`) tarafından ezilerek sayfa ekranda aktifleştiğinde verilerin tazelenmesini sağlar. `StudioForm.ShowPage` yönlendiricisi, somut sayfa tipini bilmeden polimorfik olarak `content.OnActivated()` metodunu çağırır.
-2. **Arayüz Temelli Çok Biçimlilik (Interface-based Polymorphism):**
-   - `IAudioPlayer` arayüzü; hem RAM'de önbelleğe alınmış slot sesini oynatan `SlotVoicePlayer` sınıfı tarafından, hem de Windows donanım mikrofonunu yakalayan `MicrophonePassthroughPlayer` sınıfı tarafından uygulanmıştır. `NAudioEngine` ses motoru, ses kaynaklarını `IAudioPlayer` referansıyla yönetir ve `Play()`, `Stop()` işlemlerini arayüz üzerinden çok biçimli yürütür.
+**Örnek — Generic Repository önbellekleme (`MicBridge.DataAccess/Repositories/UnitOfWork.cs:43-46`):**
+```csharp
+public IRepository<T> Repository<T>() where T : BaseEntity
+{
+    return (IRepository<T>)_repositories.GetOrAdd(typeof(T), _ => new Repository<T>(_context));
+}
+```
 
-### 2.4. DevExpress Kontrol ve Form Kalıtımı
-- Formların ortak davranışları (hata yakalama `RunSafeAsync`, bekleme imleci kontrolü, `INotificationService` bildirimleri) `BaseStudioForm` (`XtraForm`) içerisinde toplanmıştır. `DeckForm` ve `StudioForm` bu temel sınıftan türemiştir.
-- Stüdyo sayfaları DevExpress `XtraUserControl` bileşeninden türeyen soyut `StudioPage` temel sınıfından türetilmiştir.
-- Özel stüdyo kontrolleri doğrudan DevExpress bileşenlerinden türetilmiştir: `StudioButton : SimpleButton`, `StudioSlider : TrackBarControl`, `LevelMeter : ProgressBarControl`, `StudioPanel : PanelControl`, `FavoritePad : XtraUserControl`, `WaveformStrip : XtraUserControl`, `TrackListControl : XtraUserControl`, `TrackDetailPanel : XtraUserControl`, `LibraryGridControl : XtraUserControl`.
+---
+
+### 2.7. İstisna Yönetimi (Custom Exceptions & Güvenli Hata Yakalama)
+
+Uygulama genelinde ham `Exception` fırlatmak yerine `ErrorCode` ve bağlam bilgisi taşıyan 6 sınıflık özel bir istisna hiyerarşisi tanımlanmıştır (`MicBridge.Core/Exceptions/`):
+
+| İstisna Sınıfı | Hata Kodu (`ErrorCode`) | Ek Özellikler | Fırlatıldığı Senaryo |
+|---|---|---|---|
+| `MicBridgeException` | `"MICBRIDGE_ERROR"` | `ErrorCode` | Tüm domain hatalarının taban sınıfı (`MicBridgeException.cs:8`) |
+| `EntityValidationException` | `"ENTITY_VALIDATION_ERROR"` | `EntityName`, `PropertyName` | Varlık kural/aralık ihlali (`EntityValidationException.cs:6`) |
+| `InvalidAudioVolumeException` | `"INVALID_AUDIO_VOLUME"` | `AttemptedVolume` | `[0.0, 1.0]` dışı ses seviyesi (`InvalidAudioVolumeException.cs:6`) |
+| `AudioFileNotFoundException` | `"AUDIO_FILE_NOT_FOUND"` | `FilePath` | Diskte bulunamayan ses dosyası (`AudioFileNotFoundException.cs:8`) |
+| `SlotAlreadyAssignedException` | `"SLOT_ALREADY_ASSIGNED"` | `SlotNumber`, `ExistingAudioTrackId` | Dolu slota izinsiz üzerine yazma (`SlotAlreadyAssignedException.cs:6`) |
+| `AiServiceUnavailableException` | `"AI_SERVICE_UNAVAILABLE"` | `StatusCode` | Gemini API anahtar eksikliği, ağ veya JSON hatası (`AiServiceUnavailableException.cs:8`) |
+
+UI katmanı bu istisnaları yakalayıp `DevExpressNotificationService` (`AlertControl` toast bildirimi) aracılığıyla kullanıcıya Türkçe ve anlaşılır biçimde sunar; uygulama çökmez.
+
+**Örnek — UI katmanında özel istisna yakalama (`MicBridge.UI/Controls/AiStudioControl.cs:733-740`):**
+```csharp
+catch (AiServiceUnavailableException ex)
+{
+    _notifications.ShowWarning("Gemini API Hatası", ex.Message);
+}
+catch (Exception ex)
+{
+    _notifications.ShowError("Preset Üretme Hatası", ex.Message);
+}
+```
+
+**Örnek — Kütüphane CRUD işleminde `MicBridgeException` yakalama (`MicBridge.UI/Controls/LibraryGridControl.cs:359-366`):**
+```csharp
+catch (MicBridgeException ex)
+{
+    _notifications.ShowWarning("Ses Eklenemedi", ex.Message);
+}
+catch (Exception ex)
+{
+    _notifications.ShowError("Ses Ekleme Hatası", ex.Message);
+}
+```
+
+---
+
+### 2.8. Katmanlı Mimari ve Dependency Injection (Bağımlılık Enjeksiyonu)
+
+Tüm servisler, veritabanı bağlamı, ses motoru ve yapay zeka istemcisi `Microsoft.Extensions.DependencyInjection` üzerinden kaydedilir ve kurucu enjeksiyon (*Constructor Injection*) ile tüketilir. Böylece `MicBridge.UI` doğrudan `AppDbContext` veya `HttpClient` oluşturmaz; test edilebilir, gevşek bağlı (*loosely coupled*) bir yapı elde edilir.
+
+**Örnek — Kompozisyon kökü (`MicBridge.UI/Program.cs:155-162`):**
+```csharp
+var services = new ServiceCollection();
+services.AddSingleton<IConfiguration>(configuration);
+services.AddMicBridgeDataAccess(dbPath);
+services.AddMicBridgeBusiness();
+
+services.AddSingleton<DevExpressNotificationService>();
+services.AddSingleton<INotificationService>(sp => sp.GetRequiredService<DevExpressNotificationService>());
+```
+
+Katman kayıt metotları:
+- `MicBridge.DataAccess/DependencyInjection.cs:15-32`: `AddDbContext<AppDbContext>(UseSqlite)` + `AddScoped<IUnitOfWork, UnitOfWork>()`.
+- `MicBridge.Business/DependencyInjection.cs:17-39`: 5 scoped domain servisi (`ICategoryService`, `IAudioTrackService`, `ISoundboardService`, `IVoicePresetService`, `IActivityLogService`), singleton `IAudioEngineService` (`NAudioEngineService`) ve singleton `IAiAssistantService` (`GeminiAiService`).

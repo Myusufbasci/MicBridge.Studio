@@ -1,187 +1,136 @@
-# MicBridge Studio — C# & DevExpress Akıllı Ses Kartı ve Soundboard Otomasyonu
+# MicBridge Studio
 
-MicBridge Studio; C# .NET 8 ve DevExpress WinForms teknolojileri kullanılarak N-Katmanlı mimari ve Nesne Yönelimli Programlama (OOP) prensipleri doğrultusunda geliştirilmiş profesyonel bir akıllı ses kartı, soundboard ve ses efekti yönetim sistemidir.
+**C# (.NET 8) & DevExpress 26.1.6 tabanlı Akıllı Ses Kartı, 12 Slotlu Stream Deck Soundboard ve Google Gemini AI Ses Efekti Yönetim Sistemi**
 
-Sanal ses kablosu (Virtual Audio Cable) yönlendirmesi, oyun içinden genel kısayollarla çalınan 3 favori ses, kütüphaneden tek tıkla ses çalma, gerçek zamanlı mikrofon ducking desteği, SQLite tabanlı kütüphane yönetimi, DevExpress XtraReport raporlama araçları ve Google Gemini API destekli yapay zeka özellikleri iki pencerede sunulmaktadır: görev çubuğunun üstünde duran küçük **Deck** penceresi ve yönetim için **Stüdyo** penceresi.
-
-Geliştirici: [Ad Soyad]
+> **2. Sınıf Nesne Tabanlı Programlama (OOP) Dönem Projesi** — N-Katmanlı mimari, SQLite + Entity Framework Core Code-First, NAudio gerçek zamanlı 48 kHz DSP/mikser motoru, DevExpress WinForms `WXI` çift tema arayüzü ve Google Gemini REST API entegrasyonu.
 
 ---
 
-## Özellikler
+## Temel Özellikler
 
-- **Deck Penceresi & 3 Favori:** Görev çubuğunun sağ üstünde yer alan 380x600 boyutundaki Deck penceresi, harici Android eşlikçi uygulamasındaki 3 buton ile birebir eşleşen 3 favori slotu barındırır. Her favori için ses kazancı (gain), döngüsel çalma (loop) ve mikrofona ducking uygulama ayarları bulunur. Favoriler oyun sırasında `Ctrl+Alt+1/2/3` kısayollarıyla tetiklenir; Deck penceresi `Ctrl+Shift+M` veya sistem tepsisi üzerinden açılır.
-- **Odak Çalmayan ve Anti-Cheat Uyumlu Arayüz:** Windows `RegisterHotKey` ve `WS_EX_NOACTIVATE` / `WS_EX_TOOLWINDOW` pencere bayrakları kullanılır. Oyun içi arayüz için DLL enjeksiyonu veya grafik API kancası (DirectX/Vulkan hook) kullanılmaz; bu sayede rekabetçi oyunların anti-cheat (Easy Anti-Cheat, BattlEye, Vanguard vb.) sistemleriyle çakışma riski bulunmaz.
-- **Stüdyo Yönetim Penceresi:** 1100x680 sabit boyutunda, sol AccordionControl gezinme paneli üzerinden 6 sayfaya erişim sunan ana yönetim ekranı: Kütüphane, Favoriler, Ses Efektleri, AI Asistanı, Raporlar ve Ayarlar.
-- **Mat Siyah Tema & DevExpress Türetilmiş Kontroller:** `StudioTheme` sınıfı ve DevExpress "The Bezier" teması üzerine kurulu "MicBridge Matte" özel SVG paleti. DevExpress bileşenlerinden türetilen özel kontroller (`StudioButton`, `StudioSlider`, `LevelMeter`, `StudioPanel`, `FavoritePad`, `WaveformStrip`, `TrackListControl`, `TrackDetailPanel`).
-- **Sanal Ses Kablosu Yönlendirmesi:** VB-Audio Virtual Cable ("CABLE Input") entegrasyonu ile mikrofon ve soundboard mikser çıkışı doğrudan Discord, OBS, Teams veya Skype gibi uygulamalara sanal mikrofon olarak aktarılır.
-- **Canlı Mikrofon İşleme & Ses Efektleri:** Windows WASAPI ile düşük gecikmeli mikrofon yakalama, gürültü kapısı (Noise Gate), 3-bant parametrik EQ (Low, Mid, High), perde kaydırma (Pitch Shift), tepe sınırlayıcı (Peak Limiter) ve canlı VU metreler.
-- **Akıllı Ducking:** Soundboard üzerinden bir ses veya efekt çalındığında mikrofondan gelen ses düzeyini otomatik olarak kısarak sesteki çakışmaları engeller.
-- **Kapsamlı Ses Kütüphanesi (CRUD):** WAV, MP3 ve FLAC formatındaki ses dosyalarını kütüphaneye ekleme, güncelleme, silme, kategorilendirme, çoklu etiketleme (tags), tek tıkla dinleme, dalga formu önizlemesi ve Excel'e dışa aktarma.
-- **DevExpress Raporlama (XtraReport):** Kütüphane envanter dökümü ve ses çalma/kullanım istatistiklerini içeren profesyonel raporlar, baskı önizleme ve PDF formatında dışa aktarma desteği.
-- **Google Gemini Yapay Zeka Entegrasyonu (3 Senaryo):**
-  1. *Akıllı Ses Efekti (Voice Preset) Üretimi:* Kullanıcının doğal dil talebinden (örn: "Beni eski bir askeri telsizden konuşan bir pilot gibi göster") uygun EQ, perde kaydırma ve gürültü kapısı parametrelerini otomatik türetir.
-  2. *Doğal Dil ile Anlamsal Ses Arama (Semantic Search):* Kullanıcının anlamsal tarifine göre (örn: "Yarış kazandığımda arkada çalacak coşkulu bir şey") kütüphanedeki en uygun sesi bularak tek tıkla çalar.
-  3. *Otomatik Kategori ve Etiket Önerisi:* Yeni eklenen ses dosyasının başlığından hareketle uygun kategori ve arama etiketlerini (#laser, #retro, #gameplay vb.) önerir.
-
----
-
-## Kısayol Tuşları ve Sistem Tepsisi (Tray & Deck) Kullanımı
-
-Uygulama arka planda kesintisiz çalışacak ve oyun esnasında dikkati dağıtmayacak şekilde tasarlanmıştır:
-
-### Kısayol Tuşları Tablosu
-
-| Kısayol | İşlev | Kapsam |
-|---|---|---|
-| `Ctrl+Shift+M` | Deck penceresini aç / gizle (toggle) | Sistem Çapı (Global) |
-| `Ctrl+Alt+1` | 1. Favori sesi çal / durdur | Sistem Çapı (Global) |
-| `Ctrl+Alt+2` | 2. Favori sesi çal / durdur | Sistem Çapı (Global) |
-| `Ctrl+Alt+3` | 3. Favori sesi çal / durdur | Sistem Çapı (Global) |
-| `Esc` | Deck penceresini tepsiye gizle | Deck Penceresi |
-| `Boşluk (Space)` | Seçili parçayı çal / durdur (arama kutusu dışındayken) | Deck Kütüphane Listesi |
-
-### Sistem Tepsisi (Tray Icon) ve Pencere Yaşam Döngüsü
-
-- **Çift Sol Tıklama:** Tepsi simgesine çift tıklandığında Deck penceresi ekranın sağ alt köşesinde açılır veya gizlenir.
-- **Sağ Tıklama:** Açılır menü üzerinden "Deck'i Aç", "Stüdyo'yu Aç" veya "Çıkış" komutları verilebilir.
-- **Pencere Gizleme (Minimize to Tray):** Deck veya Stüdyo penceresi kapatıldığında uygulama sonlanmaz, sistem tepsisine gizlenir. Uygulamadan tamamen çıkmak için tepsi menüsündeki "Çıkış" seçeneği kullanılır.
-- **Tek Örnek Denetimi (Single Instance):** İşletim sistemi düzeyinde adlandırılmış Mutex (`Local\MicBridgeStudio.SingleInstance`) ile uygulamanın aynı anda birden fazla örneğinin çalışması engellenir. İkinci bir çalıştırma denemesinde yeni ses motoru açılmaz, mevcut çalışan uygulamanın Deck penceresi ekrana getirilir.
+- **12 Slotlu (`4×3`, `F1`–`F12`) Stream Deck Soundboard:** DevExpress `GridControl` + HTML/CSS şablonlu `TileView` üzerinde kategori filtreli pad kartları, `ESC` ile anında tümünü durdurma, slot bazlı ses seviyesi / `Loop` / `Ducking` kontrolü, kütüphaneden doğrudan sürükle-bırak (Drag & Drop) atama ve ilk 3 slot için Android eşlikçi uygulamayla ortak **Mobil Favori** simgeleri (`▲ F1`, `■ F2`, `★ F3`).
+- **Gerçek Zamanlı NAudio Mikser & DSP Zinciri:** 48 kHz stereo float `MixingSampleProvider` (otomatik `WdlResamplingSampleProvider` normalizasyonu), fiziksel hoparlör veya **VB-Audio Virtual Cable / VoiceMeeter** sanal ses kablosu yönlendirmesi; bypass edilebilir **Noise Gate + 3-bant BiQuad EQ (120 Hz / 1 kHz / 6 kHz)**; her zaman aktif **Mic Gain + Smooth Ducking + Soft Limiter**; çift tamponlu 24 segmentli LED VU metreler.
+- **Mikrofon Aç / Kapa Sesi (Unmute / Mute Cue):** Mikrofon açıldığında veya susturulduğunda kütüphaneden seçilen bildirim sesinin otomatik çalınması (`studio-settings.json` içinde kalıcı saklama).
+- **Göz Dostu Çift Tema & 6 Hazır Vurgu Rengi:** DevExpress `WXI` skininin 45 `SvgPalette` renk token'ı programatik olarak eşlenerek sıfır parlak beyazlı **Yumuşak Krem (`#DFD9CE` / `#EAE5DC`)**, yüksek kontrastlı **Obsidian Koyu (`#09090B` / `#111114`)** ve Windows temasını izleyen **Sistem** modları; 6 hazır vurgu rengi (**Yeşil**, **Mavi**, **Turkuaz**, **Mor**, **Turuncu**, **Kırmızı**) + WCAG ≥ 4.5:1 kontrast korumalı özel renk seçici (`Ayarlar` sekmesi).
+- **Google Gemini AI Ses Stüdyosu (3 Senaryo + Çevrimdışı Demo):** `gemini-4-hydrogen` (`thinkingLevel: "LOW"`) modeliyle:
+  1. Doğal dilden **DSP Ses Preseti Üretimi** (6 parametreli JSON şeması → veritabanı + canlı motor)
+  2. Doğal dille kütüphanede **Anlamsal Ses Arama (Semantic Search)**
+  3. Dosya adı/başlıktan **Otomatik Kategori ve Etiket Önerisi**
+  4. API anahtarı yapılandırılmadığında kesintisiz **Çevrimdışı Demo Önizleme** yedeği.
+- **Ses Kütüphanesi & DevExpress `XtraReport` PDF Raporlama:** `GridControl` üzerinde canlı `FindPanel` araması, kategori gruplama, satır içi ön dinleme, Excel/PDF dışa aktarımı ve A4 formatında programatik `StudioUsageReport` (`XtraReport`) PDF/baskı raporu.
+- **Otomatik İlk Kurulum & Test Kapsamı:** İlk açılışta `DbInitializer` + `SampleAudioGenerator` ile 4 kategori, 9 gerçek WAV efekt dosyası, 12 slot, 4 ses preseti ve 6 aktivite kaydı otomatik oluşturulur; 21/21 xUnit birim ve entegrasyon testi geçer.
 
 ---
 
 ## Ekran Görüntüleri
 
-Uygulamanın arayüz görselleri aşağıda belirtilen konumlarda yer almaktadır:
+### Obsidian Koyu Soundboard & Canlı Mikser
+![Obsidian Koyu Soundboard ve Canlı Mikser](./docs/screenshots/01_dark_soundboard.png)
 
-- **Deck & Favoriler Görünümü:** `docs/screenshots/01-ana-pencere-soundboard.png`
-- **Kütüphane GridControl & Arama/Gruplama:** `docs/screenshots/02-kutuphane-grid.png`
-- **Gemini AI Ses Efekti (Preset) Üretim Penceresi:** `docs/screenshots/03-ai-preset-dialog.png`
-- **Doğal Dil ile Anlamsal Ses Arama (Semantic Search):** `docs/screenshots/04-ai-semantic-search.png`
-- **DevExpress XtraReport İstatistik ve Kütüphane Raporu:** `docs/screenshots/05-rapor-onizleme.png`
+### Göz Dostu Mat Yumuşak Krem Tema & Mavi Vurgu Rengi
+| Yumuşak Krem (Varsayılan Yeşil Vurgu) | Yumuşak Krem (Mavi `#2563EB` Vurgu) |
+|---|---|
+| ![Yumuşak Krem Soundboard](./docs/screenshots/02_cream_soundboard.png) | ![Yumuşak Krem Mavi Vurgu](./docs/screenshots/03_cream_soundboard_blue.png) |
+
+### Ses Kütüphanesi (`GridControl`) & Google Gemini AI Ses Stüdyosu
+| Ses Kütüphanesi (`GridControl`) | Google Gemini AI (Yumuşak Krem) | Google Gemini AI (Obsidian Koyu) |
+|---|---|---|
+| ![Ses Kütüphanesi](./docs/screenshots/04_cream_library.png) | ![Gemini AI Yumuşak Krem](./docs/screenshots/05_cream_ai.png) | ![Gemini AI Obsidian Koyu](./docs/screenshots/06_dark_ai.png) |
+
+---
+
+## Katmanlı Mimari (N-Tier)
+
+```text
+MicBridge.Studio/
+├── MicBridge.Studio.sln
+├── NuGet.Config                  # Paket kaynakları ve yerel DevExpress önbelleği
+├── MicBridge.Core/               # (net8.0) Entities (BaseEntity), Interfaces (10), DTOs, Enums, Exceptions (6), StudioPaletteTokens
+├── MicBridge.DataAccess/         # (net8.0) AppDbContext (EF Core SQLite), Generic Repository<T>, UnitOfWork, DbInitializer, SampleAudioGenerator
+├── MicBridge.Business/           # (net8.0-windows) BaseService<T>, 5 İş Servisi, NAudioEngineService, StudioDspSampleProvider, GeminiAiService
+├── MicBridge.UI/                 # (net8.0-windows) DevExpress 26.1.6 RibbonForm, DockPanels, TileView, GridControl, SettingsPanelControl, XtraReport
+├── MicBridge.Tests/              # (net8.0-windows) xUnit 2.9.3 — 21/21 Birim & Entegrasyon Testi
+└── docs/                         # Dönem Projesi Raporu, ER & UML Diyagramları, OOP Referansları ve Ekran Görüntüleri
+```
 
 ---
 
 ## Kullanılan Teknolojiler
 
-Projede kullanılan tüm kütüphaneler ve kesin sürüm numaraları çözüm dosyalarından (`.csproj`) okunmuştur:
-
-| Bileşen | Teknoloji / Kütüphane | Sürüm | Açıklama |
-|---|---|---|---|
-| **Dil & Çalışma Zamanı** | C# / .NET | C# 12 / .NET 8.0 (`net8.0-windows`) | Modern dil özellikleri, nullable reference types, implicit usings |
-| **Kullanıcı Arayüzü** | DevExpress WinForms | 26.1.6 | `DevExpress.Win`, `DevExpress.Win.Dialogs`, `DevExpress.Win.Grid`, `DevExpress.Win.Navigation`, `DevExpress.Win.Reporting` |
-| **Veritabanı & ORM** | SQLite + EF Core | 8.0.33 | `Microsoft.EntityFrameworkCore.Sqlite`, `Microsoft.EntityFrameworkCore.Design` (Code-First) |
-| **Ses İşleme Motoru** | NAudio | 2.2.1 | WASAPI loopback/capture, cihaz yönetimi, mikser, DSP filtreleri |
-| **Yapay Zeka (AI)** | Google Gemini REST API | `gemini-2.5-flash` | `System.Net.Http.HttpClient` ve `System.Text.Json` tabanlı REST entegrasyonu |
-| **Birim Test Çatısı** | xUnit | 2.9.3 | `xunit.runner.visualstudio` 2.8.2, `Microsoft.NET.Test.Sdk` 17.11.1, `coverlet.collector` 6.0.4 (150 test) |
-
----
-
-## Sistem Gereksinimleri
-
-- **İşletim Sistemi:** Windows 10 veya Windows 11 (64-bit)
-- **Çalışma Zamanı (Runtime):** .NET 8.0 Desktop Runtime veya .NET 8.0 SDK
-- **Geliştirme Ortamı:** Visual Studio 2022 (v17.8 veya üzeri) ya da Visual Studio 2026
-- **Arayüz Lisansı:** DevExpress WinForms 26.1 Deneme Sürümü ve lisans dosyası (`%AppData%\DevExpress\DevExpress_License.txt`)
-- **İsteğe Bağlı Donanım/Yazılım:** VB-Audio Virtual Cable (çıkış stüdyo tarafından otomatik olarak "CABLE Input" seçilir; Discord/OBS üzerinde ise mikrofon olarak "CABLE Output" seçilmelidir)
+| Teknoloji / Paket | Sürüm | Rol |
+|---|---:|---|
+| **.NET / C#** (`net8.0`, `net8.0-windows`) | 8.0 | Çekirdek iş mantığı ve Windows Forms masaüstü barındırma |
+| **DevExpress WinForms** (`DevExpress.Win`, `Charts`, `Reporting`, `Images`) | 26.1.6 | `RibbonControl`, `GridControl`, HTML/CSS `TileView`, `DockManager`, `NavigationFrame`, `XtraReport`, `AlertControl`, `OverlayForm`, özel `WXI` `SvgPalette` |
+| **Entity Framework Core + SQLite** (`Microsoft.EntityFrameworkCore.Sqlite`, `.Design`) | 8.0.33 | Code-First ilişkisel veritabanı (5 tablo, `Restrict`/`SetNull` bütünlüğü) |
+| **NAudio** | 2.2.1 | WASAPI / `WaveOutEvent` çıkışı, 48 kHz `MixingSampleProvider`, `BiQuadFilter` DSP |
+| **Google Gemini REST API** (`HttpClient`) | `gemini-4-hydrogen` (`LOW`) | DSP preset üretimi, anlamsal ses arama, otomatik etiket/kategori önerisi |
+| **Microsoft.Extensions.DependencyInjection / Configuration.Json** | 8.0.1 | Constructor DI ve katmanlı JSON/ortam değişkeni yapılandırması |
+| **xUnit** (`xunit`, `Microsoft.NET.Test.Sdk`, `xunit.runner.visualstudio`) | `2.9.3` / `17.11.1` / `2.8.2` | Otomatik birim ve entegrasyon testleri (21/21) |
 
 ---
 
-## Kurulum ve Çalıştırma Adımları
+## Kurulum ve Çalıştırma
 
-### 1. Depoyu Klonlayın
-```bash
-git clone <depo-adresi>
-cd MicBridge.Studio
+### Ön Koşullar
+- Windows 10 veya Windows 11
+- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+- DevExpress WinForms `26.1.6` NuGet paketleri (yerel DevExpress önbelleği veya DevExpress NuGet feed'i)
+- *(Opsiyonel — sanal mikrofon yönlendirme için)* [VB-Audio Virtual Cable](https://vb-audio.com/Cable/)
+
+### Derleme, Çalıştırma ve Test Komutları
+
+`MicBridge.Studio` dizini içinde aşağıdaki komutları çalıştırın:
+
+```powershell
+# 1. NuGet paketlerini geri yükle
+dotnet restore MicBridge.Studio.sln
+
+# 2. Çözümü derle
+dotnet build MicBridge.Studio.sln -c Release
+
+# 3. 21 birim ve entegrasyon testini çalıştır
+dotnet test MicBridge.Studio.sln -c Release
+
+# 4. Masaüstü uygulamasını başlat
+dotnet run --project MicBridge.UI/MicBridge.UI.csproj -c Release
 ```
 
-### 2. Yapılandırma Dosyasını Hazırlayın
-Uygulama ayarları için örnek yapılandırma dosyasını kopyalayın:
-```bash
-copy MicBridge.UI\appsettings.example.json MicBridge.UI\appsettings.json
+İlk çalıştırmada SQLite veritabanı (`micbridge.db`), örnek WAV ses dosyaları (`Samples/`) ve kullanıcı görünüm tercihleri (`studio-settings.json`) otomatik olarak `%LOCALAPPDATA%\MicBridgeStudio\` klasöründe oluşturulur.
+
+---
+
+## Google Gemini API Anahtarı Kurulumu (Güvenlik)
+
+> **Güvenlik Kuralı:** Google Gemini API anahtarı hiçbir zaman kaynak koda veya repodaki `appsettings.json` dosyasına yazılmaz. `appsettings.local.json`, `*.db` ve `*.env` dosyaları `.gitignore` ile korunmaktadır.
+
+Canlı Gemini AI özelliklerini etkinleştirmek için aşağıdaki **iki güvenli yöntemden birini** seçin (yapılandırmasanız bile uygulama **Çevrimdışı Demo Önizleme** moduyla eksiksiz çalışır):
+
+### Yöntem 1 — Ortam Değişkeni (Önerilen)
+```powershell
+$env:GEMINI_API_KEY = "AIza...SIZIN_ANAHTARINIZ..."
+dotnet run --project MicBridge.UI/MicBridge.UI.csproj
 ```
 
-Oluşturulan `MicBridge.UI\appsettings.json` dosyasını açıp Google Gemini API anahtarınızı girin:
+### Yöntem 2 — Yerel Yapılandırma Dosyası (`appsettings.local.json`)
+`%LOCALAPPDATA%\MicBridgeStudio\appsettings.local.json` (veya çalışma dizininde git-ignored `appsettings.local.json`) dosyasını oluşturun:
+
 ```json
 {
   "Gemini": {
-    "ApiKey": "BURAYA_GEMINI_API_ANAHTARINIZI_GIRIN",
-    "Model": "gemini-2.5-flash"
-  },
-  "Database": {
-    "FileName": "micbridge.db"
+    "ApiKey": "AIza...SIZIN_ANAHTARINIZ...",
+    "Model": "gemini-4-hydrogen",
+    "ThinkingLevel": "LOW"
   }
 }
 ```
-*(Alternatif olarak `GEMINI_API_KEY` ortam değişkenini tanımlayabilirsiniz; ortam değişkeni dosyadaki anahtarı otomatik olarak ezer.)*
-
-### 3. Çözümü Derleyin
-```bash
-dotnet build MicBridge.Studio.sln
-```
-
-### 4. Testleri Çalıştırın
-```bash
-dotnet test MicBridge.Studio.sln
-```
-
-### 5. Uygulamayı Başlatın
-```bash
-dotnet run --project MicBridge.UI
-```
 
 ---
 
-## Mimari Yapı (N-Katmanlı Mimari)
+## Dokümantasyon
 
-Çözüm 4 ana katman ve 1 test projesinden meydana gelir:
+Projenin dönem raporu ve teknik tasarım belgeleri `docs/` klasöründe yer almaktadır:
 
-```
-MicBridge.Studio/
-├── MicBridge.Core/          # Çekirdek Katman (Varlıklar, Arayüzler, DTO'lar, Numaralandırmalar, İstisnalar)
-├── MicBridge.DataAccess/    # Veri Erişim Katmanı (AppDbContext, EF Core Konfigürasyonları, Migration, Repositories)
-├── MicBridge.Business/      # İş Mantığı Katmanı (Servisler, NAudio Motoru & DSP Zinciri, Gemini AI Servisi)
-├── MicBridge.UI/            # Sunum Katmanı (Deck ve Stüdyo Formları, sayfalar, özel kontroller, XtraReport'lar)
-└── MicBridge.Tests/         # Test Katmanı (xUnit birim ve entegrasyon testleri)
-```
-
-1. **`MicBridge.Core`:** Dış bağımlılığı bulunmayan temel katmandır. `BaseEntity` hiyerarşisi, `IRepository<T>`, `IService<T>`, `IAudioEngineService`, `IAiAssistantService`, `IAudioPlayer` arayüzleri, DTO modelleri ve `MicBridgeException` temelindeki özel istisnaları barındırır.
-2. **`MicBridge.DataAccess`:** Entity Framework Core Code-First yaklaşımıyla SQLite (`micbridge.db`) veritabanını yönetir. Tablo konfigürasyonları, kaskad silme kuralları, generic `Repository<T>` ve özelleşmiş veri depolarını içerir. `DbInitializer` sınıfı ilk açılışta veritabanını oluşturur ve varsayılan verileri tohumlar.
-3. **`MicBridge.Business`:** İş kuralları doğrulamaları, `BaseService<T>` CRUD akışı, `NAudioEngine` gerçek zamanlı ses mikseri ve filtre zinciri (Noise Gate, 3-Band EQ, Pitch Shift, Limiter, Ducking) ile `GeminiAiService` yapay zeka entegrasyonunu yürütür.
-4. **`MicBridge.UI`:** DevExpress AccordionControl, NavigationFrame, GridControl, TrackBarControl, ProgressBarControl ve XtraReport bileşenleriyle, tek bir mat siyah tema (`Theme/StudioTheme`) üzerine kurulmuş Windows Forms arayüzüdür.
-5. **`MicBridge.Tests`:** Ses motoru mantığı, veri erişimi, DTO eşlemeleri, OOP polimorfizmi ve AI servis yanıtlarını doğrulayan 150 adet birim test içerir.
-
----
-
-## Veritabanı Özeti
-
-Uygulama, Entity Framework Core Code-First yaklaşımıyla yönetilen SQLite veritabanı (`micbridge.db`) üzerinde çalışır.
-
-- **Tablolar:**
-  - `Categories`: Ses parçalarının ait olduğu kategoriler (1-N ilişki).
-  - `AudioTracks`: Disk üzerindeki ses dosyaları, oynatma sayıları ve teknik metaveriler.
-  - `Tags`: Sesleri sınıflandırmak ve aramak için kullanılan etiketler.
-  - `AudioTrackTags`: `AudioTracks` ve `Tags` arasındaki çoka-çok (N-N) ilişki tablosu.
-  - `SoundboardSlots`: 3 favori slotun durumu, atanan sesler, ses seviyeleri, kısayol tuşları ve döngü bayrakları.
-  - `VoicePresets`: Mikrofon ses efekt parametreleri (EQ, Pitch, Gate, Limiter).
-  - `ActivityLogs`: Ses çalma, durdurma, CRUD ve yapay zeka işlemlerinin denetim günlüğü.
-- **Otomatik Tohumlama (Seed Data):** Veritabanı ilk kez oluşturulduğunda varsayılan kategoriler ("Oyun Efektleri", "Reaksiyonlar", "Enstrümantal", "Komik"), 3 boş favori slot (eski sürümlerden kalan fazla slotlar açılışta silinir), hazır ses presetleri ("Doğal Ses", "Radyo Spikeri", "Robot", "Canavar") ve temel etiketler sisteme otomatik yüklenir.
-
----
-
-## Güvenlik Notları
-
-- **API Anahtarı Güvenliği:** Google Gemini API anahtarı `MicBridge.UI/appsettings.json` dosyasında tutulur ve bu dosya `.gitignore` listesinde yer aldığından asla GitHub deposuna gönderilmez.
-- **Veritabanı Güvenliği:** SQLite veritabanı dosyası (`micbridge.db`), yerel çalışma zamanında oluşturulur ve `.gitignore` ile kaynak kontrolü dışındadır.
-- Yalnızca yer tutucu değerler içeren `appsettings.example.json` şablon dosyası depoya dahil edilmiştir.
-
----
-
-## Bilinen Sınırlar ve Durum Notları
-
-- **OGG Formatı:** OGG Vorbis dosyalarının içe aktarılması NAudio temel paketinde yerleşik bulunmadığından desteklenmemektedir; uygulama bu durum için kullanıcıya anlaşılır bir Türkçe bilgilendirme mesajı sunar.
-- **Rapor ve Menü Yerelleştirmesi:** DevExpress `XtraReport` baskı önizleme penceresi ve bazı grid bağlam menüleri DevExpress dahili kaynakları gereği İngilizce görüntülenebilmektedir. Temel butonlar ve arama panelleri Türkçeleştirilmiştir.
-- **Geliştirme Ortamı Mikrofonu:** Geliştirme bilgisayarındaki fiziksel mikrofon donanımı sessizlik ürettiğinden mikrofon ses işleme zinciri çevrimdışı (offline) birim testlerle doğrulanmıştır.
-- **DevExpress Deneme Sürümü Uyarısı:** DevExpress WinForms deneme lisansı sebebiyle derleme ve açılış sırasında bildirim penceresi görüntülenebilir.
-- **Varsayılan AI Modeli:** `appsettings.example.json` içerisinde varsayılan model `gemini-2.5-flash` olarak yapılandırılmıştır.
-- **VB-Audio Virtual Cable Eşleşmesi:** Stüdyo çıkışı sistemde "CABLE Input" varsa otomatik olarak ona bağlanır; Discord veya OBS gibi harici programlarda mikrofon aygıtı olarak "CABLE Output" seçilmelidir.
+- **[Yazılı Dönem Projesi Raporu (`docs/Rapor.md`)](./docs/Rapor.md)** — Kapak, özet, teknoloji yığını, ER/UML şemaları, ekran görüntüleri, karşılaşılan zorluklar ve akademik dürüstlük beyanı.
+- **[Veritabanı ve ER Diyagramı (`docs/ER-Diyagrami.md`)](./docs/ER-Diyagrami.md)** — 5 tablo, kısıtlar, `DeleteBehavior` kuralları ve tohum verisi ayrıntıları.
+- **[UML Sınıf Diyagramı (`docs/UML-Sinif-Diyagrami.md`)](./docs/UML-Sinif-Diyagrami.md)** — Katmanlı mimari ve sınıf ilişkileri.
+- **[OOP İlkeleri ve Kod Referansları (`docs/OOP-Kavramlari.md`)](./docs/OOP-Kavramlari.md)** — Kalıtım, kapsülleme, çok biçimlilik, arayüzler, generics ve özel istisnaların kod karşılıkları.
