@@ -1,50 +1,93 @@
-using DevExpress.XtraEditors;
-using MicBridge.Core.Exceptions;
-using MicBridge.Core.Interfaces;
+using System;
+using System.Windows.Forms;
+using DevExpress.XtraBars.Ribbon;
+using MicBridge.Core.Theme;
+using MicBridge.UI.Theme;
 
 namespace MicBridge.UI.Forms;
 
 /// <summary>
-/// Stüdyo pencerelerinin ortak temeli: güvenli asenkron işlem çalıştırma ve kullanıcı bildirimleri.
+/// OOP base form for MicBridge Studio windows providing automatic theme subscription
+/// and recursive <see cref="IStudioThemeAware"/> propagation to child controls.
 /// </summary>
-public class BaseStudioForm : XtraForm, INotificationService
+public class BaseStudioForm : RibbonForm, IStudioThemeAware
 {
-    private readonly INotificationService _notifications;
+    private bool _subscribedToTheme;
 
     public BaseStudioForm()
     {
-        _notifications = new XtraNotificationService(this);
-        IconOptions.Icon = AppIcon.Value;
+        StartPosition = FormStartPosition.CenterScreen;
     }
 
-    /// <summary>Uygulama simgesi; tüm pencereler aynı örneği paylaşır.</summary>
-    protected static readonly Lazy<Icon> AppIcon = new(() => Theme.StudioIcons.CreateAppIcon(32));
-
-    /// <summary>
-    /// İşlemi bekleme imleciyle çalıştırır; özel istisnaları Türkçe mesajıyla, diğerlerini genel bir hata olarak gösterir.
-    /// </summary>
-    public async Task RunSafeAsync(Func<Task> action)
+    protected override void OnLoad(EventArgs e)
     {
-        UseWaitCursor = true;
-        try
+        base.OnLoad(e);
+
+        if (!_subscribedToTheme)
         {
-            await action();
+            StudioThemeManager.ThemeChanged += OnStudioThemeChanged;
+            _subscribedToTheme = true;
         }
-        catch (MicBridgeException ex)
+
+        ApplyTheme(StudioThemeManager.CurrentPalette);
+    }
+
+    private void OnStudioThemeChanged(StudioPalette palette)
+    {
+        if (IsDisposed)
         {
-            ShowWarning(ex.UserMessage);
+            return;
         }
-        catch (Exception ex)
+
+        if (InvokeRequired)
         {
-            ShowError($"İşlem tamamlanamadı.\n\nAyrıntı: {Program.DescribeError(ex)}");
+            try
+            {
+                BeginInvoke((Action)(() => ApplyTheme(palette)));
+            }
+            catch
+            {
+                // Ignore if closing.
+            }
         }
-        finally
+        else
         {
-            UseWaitCursor = false;
+            ApplyTheme(palette);
         }
     }
 
-    public void ShowInfo(string message) => _notifications.ShowInfo(message);
-    public void ShowWarning(string message) => _notifications.ShowWarning(message);
-    public void ShowError(string message) => _notifications.ShowError(message);
+    public virtual void ApplyTheme(StudioPalette palette)
+    {
+        ArgumentNullException.ThrowIfNull(palette);
+
+        BackColor = palette.Background;
+        ForeColor = palette.Text;
+        ApplyThemeToChildren(this, palette);
+    }
+
+    protected static void ApplyThemeToChildren(Control parent, StudioPalette palette)
+    {
+        foreach (Control child in parent.Controls)
+        {
+            if (child is IStudioThemeAware themeAware)
+            {
+                themeAware.ApplyTheme(palette);
+            }
+            else if (child.HasChildren)
+            {
+                ApplyThemeToChildren(child, palette);
+            }
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && _subscribedToTheme)
+        {
+            StudioThemeManager.ThemeChanged -= OnStudioThemeChanged;
+            _subscribedToTheme = false;
+        }
+
+        base.Dispose(disposing);
+    }
 }
