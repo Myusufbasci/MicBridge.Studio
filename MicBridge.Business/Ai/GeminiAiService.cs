@@ -1,268 +1,506 @@
-using System.Net;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using MicBridge.Core.Dtos;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using MicBridge.Core.DTOs;
+using MicBridge.Core.Entities;
 using MicBridge.Core.Exceptions;
 using MicBridge.Core.Interfaces;
+using Microsoft.Extensions.Configuration;
 
-namespace MicBridge.Business.Ai;
+namespace MicBridge.Business.AI;
 
 /// <summary>
-/// Google Gemini REST API (HttpClient + System.Text.Json) üzerinden preset üretimi, ses arama ve etiket önerisi sağlar.
+/// Google Gemini REST API client providing natural-language voice DSP preset generation,
+/// smart audio track tagging, and semantic soundboard search with strict JSON parsing
+/// and user-friendly <see cref="AiServiceUnavailableException"/> handling.
 /// </summary>
-public class GeminiAiService : IAiAssistantService
+public sealed class GeminiAiService : IAiAssistantService
 {
-    private const int MaxLibraryItems = 300;
-    private const int MaxTags = 6;
-    private const int MaxTagLength = 30;
+    private const string DefaultModel = "gemini-4-hydrogen";
+    private const string DefaultThinkingLevel = "LOW";
+    private const string DefaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta/models";
 
-    private const string SystemInstruction =
-        "Sen MicBridge Studio adlı ses kartı ve soundboard uygulamasının asistanısın. " +
-        "Yalnızca istenen JSON şemasına uygun yanıt ver. Açıklama ve gerekçeleri kısa ve Türkçe yaz.";
-
-    private readonly HttpClient _http;
-    private readonly GeminiOptions _options;
-
-    public GeminiAiService(HttpClient httpClient, GeminiOptions options)
+    private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        _http = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-        _options = options ?? throw new ArgumentNullException(nameof(options));
+        PropertyNameCaseInsensitive = true,
+        NumberHandling = JsonNumberHandling.AllowReadingFromString
+    };
+
+    private static readonly Regex MarkdownFenceRegex = new(
+        @"^```(?:json)?\s*([\s\S]*?)\s*```$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private readonly IConfiguration _configuration;
+    private readonly HttpClient _httpClient;
+
+    public GeminiAiService(IConfiguration configuration, HttpClient httpClient)
+    {
+        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
     }
 
-    public async Task<AiPresetSuggestion> GenerateVoicePresetAsync(string prompt, CancellationToken cancellationToken = default)
+    public bool IsApiKeyConfigured => !string.IsNullOrWhiteSpace(ResolveApiKey());
+
+    public async Task<AiPresetSuggestionDto> GenerateVoicePresetAsync(
+        string userPrompt,
+        CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(prompt))
-            throw new EntityValidationException("Lütfen istediğiniz ses efektini yazın.", nameof(prompt));
-
-        const string rules =
-            "Kullanıcının tarif ettiği ses karakteri için mikrofon ses efekti parametreleri üret. İzin verilen aralıklar: " +
-            "pitchShiftSemitones -12..12, gateThresholdDb -90..0, eqLowGainDb/eqMidGainDb/eqHighGainDb -18..18, " +
-            "limiterThresholdDb -30..0. presetName 2-50 karakter olsun.";
-
-        var schema = ObjectSchema(
-            ("presetName", Str()), ("pitchShiftSemitones", Num()), ("gateThresholdDb", Num()),
-            ("eqLowGainDb", Num()), ("eqMidGainDb", Num()), ("eqHighGainDb", Num()),
-            ("limiterThresholdDb", Num()), ("description", Str()));
-
-        var root = await GenerateJsonAsync($"{rules}\n\nİstek: {prompt.Trim()}", schema, cancellationToken);
-
-        try
+        if (string.IsNullOrWhiteSpace(userPrompt))
         {
-            return new AiPresetSuggestion(
-                RequireString(root, "presetName"),
-                RequireNumber(root, "pitchShiftSemitones"),
-                RequireNumber(root, "gateThresholdDb"),
-                RequireNumber(root, "eqLowGainDb"),
-                RequireNumber(root, "eqMidGainDb"),
-                RequireNumber(root, "eqHighGainDb"),
-                OptionalString(root, "description"),
-                OptionalNumber(root, "limiterThresholdDb") ?? -0.1);
+            throw new EntityValidationException(
+                nameof(VoicePreset),
+                nameof(userPrompt),
+                "Yapay zeka preset önerisi için bir açıklama girmelisiniz.");
         }
-        catch (KeyNotFoundException ex)
-        {
-            throw Malformed(ex);
-        }
-    }
 
-    public async Task<AiSearchResult> SearchSoundSemanticAsync(string query, IReadOnlyList<AudioTrackSearchItem> library, CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(query))
-            throw new EntityValidationException("Lütfen aramak istediğiniz sesi tarif edin.", nameof(query));
-        ArgumentNullException.ThrowIfNull(library);
-
-        var sent = library.Take(MaxLibraryItems).ToList();
-        var items = new JsonArray();
-        foreach (var t in sent)
-        {
-            items.Add(new JsonObject
+        var prompt = $$"""
+            You are an expert audio DSP engineer for MicBridge Studio (a Windows broadcast mixer & soundboard).
+            Convert the user's request into a single voice DSP preset in STRICT JSON matching this schema:
             {
-                ["id"] = t.Id,
-                ["title"] = t.Title,
-                ["category"] = t.CategoryName,
-                ["tags"] = new JsonArray(t.Tags.Select(tag => (JsonNode?)JsonValue.Create(tag)).ToArray())
-            });
-        }
+              "presetName": "string (max 60 chars, Turkish or matching user's language)",
+              "description": "string (concise 1-2 sentence explanation)",
+              "pitchShiftSemitones": number (-12.0 to 12.0),
+              "gateThresholdDb": number (-90.0 to 0.0),
+              "eqLowGainDb": number (-18.0 to 18.0),
+              "eqMidGainDb": number (-18.0 to 18.0),
+              "eqHighGainDb": number (-18.0 to 18.0),
+              "limiterThresholdDb": number (-24.0 to 0.0)
+            }
+            User request: {{userPrompt.Trim()}}
+            """;
 
-        var schema = ObjectSchema(("audioTrackId", Num(nullable: true)), ("reason", Str()));
-        var text =
-            "Aşağıdaki ses kütüphanesinden kullanıcının isteğine en uygun tek bir sesi seç. " +
-            "audioTrackId kütüphanedeki bir id olmalı; uygun ses yoksa null döndür. reason kısa bir Türkçe gerekçe olsun.\n\n" +
-            $"Kütüphane: {items.ToJsonString()}\n\nİstek: {query.Trim()}";
+        var jsonText = await SendGeminiPromptAsync(prompt, cancellationToken).ConfigureAwait(false);
+        var payload = DeserializePayload<PresetPayload>(jsonText, "Ses preseti JSON yanıtı çözümlenemedi.");
 
-        var root = await GenerateJsonAsync(text, schema, cancellationToken);
+        var name = string.IsNullOrWhiteSpace(payload.PresetName)
+            ? "AI Ses Preseti"
+            : Truncate(payload.PresetName.Trim(), 80);
 
-        int? id = OptionalNumber(root, "audioTrackId") is { } n && n == Math.Floor(n) && Math.Abs(n) < int.MaxValue ? (int)n : null;
-        var reason = OptionalString(root, "reason") ?? string.Empty;
+        var description = string.IsNullOrWhiteSpace(payload.Description)
+            ? $"Gemini AI tarafından oluşturuldu: {Truncate(userPrompt.Trim(), 200)}"
+            : Truncate(payload.Description.Trim(), 500);
 
-        // The model may invent an id that is not in the library; it is rejected.
-        if (id is not null && !sent.Any(t => t.Id == id))
+        return new AiPresetSuggestionDto
         {
-            id = null;
-            reason = "Yapay zeka kütüphanede olmayan bir ses önerdi. Lütfen aramayı farklı kelimelerle deneyin.";
-        }
-
-        return new AiSearchResult(id, reason);
+            PresetName = name,
+            Description = description,
+            PitchShiftSemitones = Math.Clamp(payload.PitchShiftSemitones, -12.0f, 12.0f),
+            GateThresholdDb = Math.Clamp(payload.GateThresholdDb, -90.0f, 0.0f),
+            EqLowGainDb = Math.Clamp(payload.EqLowGainDb, -18.0f, 18.0f),
+            EqMidGainDb = Math.Clamp(payload.EqMidGainDb, -18.0f, 18.0f),
+            EqHighGainDb = Math.Clamp(payload.EqHighGainDb, -18.0f, 18.0f),
+            LimiterThresholdDb = Math.Clamp(payload.LimiterThresholdDb, -24.0f, 0.0f),
+            RawPrompt = userPrompt.Trim()
+        };
     }
 
-    public async Task<AiTagSuggestion> SuggestTagsAsync(string audioTitle, IReadOnlyList<string> categoryNames, CancellationToken cancellationToken = default)
+    public async Task<AiTagSuggestionDto> SuggestTagsAsync(
+        string fileNameOrTitle,
+        IReadOnlyList<string>? availableCategories = null,
+        CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(audioTitle))
-            throw new EntityValidationException("Etiket önerisi için ses başlığı veya dosya adı gerekli.", nameof(audioTitle));
-        ArgumentNullException.ThrowIfNull(categoryNames);
-
-        var schema = ObjectSchema(("categoryName", Str(nullable: true)), ("tags", ArrayOfStrings()));
-        var names = new JsonArray(categoryNames.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
-        var text =
-            "Ses dosyasının adına bakarak bir kategori ve 3 ile 6 arasında etiket öner. " +
-            $"categoryName yalnızca şu listeden biri olabilir, uygun yoksa null: {names.ToJsonString()}. " +
-            "Etiketler küçük harfli, '#' işaretsiz ve kısa olsun.\n\n" +
-            $"Dosya adı: {audioTitle.Trim()}";
-
-        var root = await GenerateJsonAsync(text, schema, cancellationToken);
-
-        var requested = OptionalString(root, "categoryName")?.Trim();
-        // Only a name from the given list is returned, in its original spelling.
-        var category = categoryNames.FirstOrDefault(c => string.Equals(c, requested, StringComparison.OrdinalIgnoreCase));
-
-        var tags = new List<string>();
-        if (root.TryGetProperty("tags", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        if (string.IsNullOrWhiteSpace(fileNameOrTitle))
         {
-            foreach (var el in arr.EnumerateArray())
+            throw new EntityValidationException(
+                nameof(AudioTrack),
+                nameof(fileNameOrTitle),
+                "Etiket önerisi için dosya adı veya ses başlığı gereklidir.");
+        }
+
+        var categoriesText = availableCategories is { Count: > 0 }
+            ? string.Join(", ", availableCategories)
+            : "Tepki, Müzik, Efekt, Oyun, Bildirim";
+
+        var prompt = $$"""
+            You are an audio library curator for MicBridge Studio.
+            Analyze this sound title/filename and return STRICT JSON:
             {
-                var tag = (el.ValueKind == JsonValueKind.String ? el.GetString() : null)?.Trim().TrimStart('#').ToLowerInvariant();
-                if (!string.IsNullOrEmpty(tag) && tag.Length <= MaxTagLength && !tags.Contains(tag))
-                    tags.Add(tag);
-                if (tags.Count == MaxTags)
-                    break;
+              "suggestedCategory": "string (pick one from available categories if suitable)",
+              "tags": ["tag1", "tag2", "tag3", "tag4"],
+              "rationale": "string (short Turkish explanation)"
+            }
+            Available categories: {{categoriesText}}
+            Sound title/filename: {{fileNameOrTitle.Trim()}}
+            """;
+
+        var jsonText = await SendGeminiPromptAsync(prompt, cancellationToken).ConfigureAwait(false);
+        var payload = DeserializePayload<TagPayload>(jsonText, "Etiket önerisi JSON yanıtı çözümlenemedi.");
+
+        var tags = (payload.Tags ?? new List<string>())
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Select(t => t.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(8)
+            .ToList();
+
+        return new AiTagSuggestionDto
+        {
+            SuggestedCategory = string.IsNullOrWhiteSpace(payload.SuggestedCategory)
+                ? (availableCategories?.FirstOrDefault() ?? "Efekt")
+                : payload.SuggestedCategory.Trim(),
+            Tags = tags,
+            Rationale = payload.Rationale?.Trim() ?? string.Empty
+        };
+    }
+
+    public async Task<IReadOnlyList<AiSearchResultDto>> SearchSoundSemanticAsync(
+        string query,
+        IReadOnlyList<AudioTrack> catalog,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query) || catalog is null || catalog.Count == 0)
+        {
+            return Array.Empty<AiSearchResultDto>();
+        }
+
+        var catalogSnapshot = catalog.Select(t => new
+        {
+            id = t.Id,
+            title = t.Title,
+            category = t.Category?.Name ?? string.Empty,
+            tags = t.Tags
+        });
+
+        var catalogJson = JsonSerializer.Serialize(catalogSnapshot);
+
+        var prompt = $$"""
+            You are a semantic soundboard search engine for MicBridge Studio.
+            Match the user's natural-language query against the provided catalog and return STRICT JSON:
+            {
+              "results": [
+                {
+                  "audioTrackId": 1,
+                  "confidenceScore": 0.92,
+                  "matchReason": "short Turkish explanation"
+                }
+              ]
+            }
+            Return at most 6 relevant matches ordered by confidenceScore descending.
+            User query: {{query.Trim()}}
+            Catalog JSON: {{catalogJson}}
+            """;
+
+        var jsonText = await SendGeminiPromptAsync(prompt, cancellationToken).ConfigureAwait(false);
+        var payload = DeserializePayload<SearchResponsePayload>(jsonText, "Anlamsal arama JSON yanıtı çözümlenemedi.");
+
+        var trackMap = catalog.ToDictionary(t => t.Id);
+        var results = new List<AiSearchResultDto>();
+
+        if (payload.Results is not null)
+        {
+            foreach (var item in payload.Results)
+            {
+                if (!trackMap.TryGetValue(item.AudioTrackId, out var track))
+                {
+                    continue;
+                }
+
+                results.Add(new AiSearchResultDto
+                {
+                    AudioTrackId = track.Id,
+                    TrackTitle = track.Title,
+                    ConfidenceScore = Math.Round(Math.Clamp(item.ConfidenceScore, 0.0, 1.0), 2),
+                    MatchReason = string.IsNullOrWhiteSpace(item.MatchReason)
+                        ? "Yapay zeka anlamsal eşleşmesi"
+                        : item.MatchReason.Trim(),
+                    AssignedSlotNumber = track.SoundboardSlots?.FirstOrDefault()?.SlotNumber
+                });
             }
         }
 
-        return new AiTagSuggestion(category, tags);
+        return results
+            .OrderByDescending(r => r.ConfidenceScore)
+            .ToList();
     }
 
-    /// <summary>
-    /// Gemini'ye tek bir generateContent isteği gönderir ve modelin ürettiği JSON nesnesini döndürür.
-    /// </summary>
-    private async Task<JsonElement> GenerateJsonAsync(string userText, JsonObject responseSchema, CancellationToken cancellationToken)
+    private async Task<string> SendGeminiPromptAsync(string prompt, CancellationToken cancellationToken)
     {
-        if (!_options.HasUsableKey)
-            throw new AiServiceUnavailableException("Gemini API anahtarı tanımlı değil. Uygulama klasöründeki appsettings.json dosyasında Gemini bölümündeki ApiKey alanına yazın (örnek: appsettings.example.json) veya GEMINI_API_KEY ortam değişkenini ayarlayın.");
-
-        var body = new JsonObject
+        var apiKey = ResolveApiKey();
+        if (string.IsNullOrWhiteSpace(apiKey))
         {
-            ["systemInstruction"] = new JsonObject { ["parts"] = new JsonArray(new JsonObject { ["text"] = SystemInstruction }) },
-            ["contents"] = new JsonArray(new JsonObject
-            {
-                ["role"] = "user",
-                ["parts"] = new JsonArray(new JsonObject { ["text"] = userText })
-            }),
-            ["generationConfig"] = new JsonObject
-            {
-                ["responseMimeType"] = "application/json",
-                ["responseSchema"] = responseSchema
-            }
+            throw new AiServiceUnavailableException(
+                "Google Gemini API anahtarı yapılandırılmamış. Lütfen appsettings.local.json dosyasına 'Gemini:ApiKey' ekleyin veya GEMINI_API_KEY ortam değişkenini tanımlayın.");
+        }
+
+        var model = _configuration["Gemini:Model"];
+        if (string.IsNullOrWhiteSpace(model))
+        {
+            model = DefaultModel;
+        }
+
+        var baseUrl = _configuration["Gemini:BaseUrl"];
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            baseUrl = DefaultBaseUrl;
+        }
+
+        var thinkingLevel = _configuration["Gemini:ThinkingLevel"];
+        if (string.IsNullOrWhiteSpace(thinkingLevel))
+        {
+            thinkingLevel = DefaultThinkingLevel;
+        }
+        else
+        {
+            thinkingLevel = thinkingLevel.Trim().ToUpperInvariant();
+        }
+
+        var endpoint = $"{baseUrl.TrimEnd('/')}/{model.Trim()}:generateContent?key={Uri.EscapeDataString(apiKey)}";
+
+        var generationConfig = new Dictionary<string, object>
+        {
+            ["responseMimeType"] = "application/json",
+            ["temperature"] = 0.35
         };
 
-        var url = $"{_options.Endpoint.TrimEnd('/')}/{_options.Model}:generateContent";
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
-        HttpRequestMessage? request = null;
-        HttpResponseMessage? response = null;
+        if (!string.Equals(thinkingLevel, "NONE", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(thinkingLevel, "OFF", StringComparison.OrdinalIgnoreCase))
+        {
+            generationConfig["thinkingConfig"] = new
+            {
+                thinkingLevel
+            };
+        }
+
+        var requestBody = new
+        {
+            contents = new[]
+            {
+                new
+                {
+                    parts = new[]
+                    {
+                        new { text = prompt }
+                    }
+                }
+            },
+            generationConfig
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json")
+        };
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new AiServiceUnavailableException(
+                "Google Gemini API sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edin veya Çevrimdışı Demo Önizleme modunu kullanın.",
+                ex);
+        }
+
+        using (response)
+        {
+            var rawBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                var statusCode = (int)response.StatusCode;
+                throw new AiServiceUnavailableException(
+                    $"Google Gemini API hatası (HTTP {statusCode}). API anahtarınızı ve kota durumunuzu kontrol edin.",
+                    statusCode);
+            }
+
+            return ExtractModelTextFromGeminiEnvelope(rawBody);
+        }
+    }
+
+    private static string ExtractModelTextFromGeminiEnvelope(string rawResponseBody)
+    {
+        if (string.IsNullOrWhiteSpace(rawResponseBody))
+        {
+            throw new AiServiceUnavailableException("Gemini API boş yanıt döndürdü.");
+        }
 
         try
         {
-            request = new HttpRequestMessage(HttpMethod.Post, url)
+            using var doc = JsonDocument.Parse(rawResponseBody);
+            if (!doc.RootElement.TryGetProperty("candidates", out var candidates) ||
+                candidates.ValueKind != JsonValueKind.Array ||
+                candidates.GetArrayLength() == 0)
             {
-                Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
-            };
-            // The key goes in a header, not the URL, so it never leaks into logs or error messages.
-            request.Headers.Add("x-goog-api-key", _options.ApiKey);
+                throw new AiServiceUnavailableException("Gemini API yanıtında aday sonuç (candidates) bulunamadı.");
+            }
 
-            response = await _http.SendAsync(request, timeout.Token);
-            if (!response.IsSuccessStatusCode)
-                throw new AiServiceUnavailableException(StatusMessage(response.StatusCode));
+            var firstCandidate = candidates[0];
+            if (!firstCandidate.TryGetProperty("content", out var content) ||
+                !content.TryGetProperty("parts", out var parts) ||
+                parts.ValueKind != JsonValueKind.Array ||
+                parts.GetArrayLength() == 0)
+            {
+                throw new AiServiceUnavailableException("Gemini API yanıt içeriği eksik.");
+            }
 
-            var json = await response.Content.ReadAsStringAsync(timeout.Token);
-            using var doc = JsonDocument.Parse(json);
-            var text = doc.RootElement.GetProperty("candidates")[0].GetProperty("content").GetProperty("parts")[0].GetProperty("text").GetString();
+            string? text = null;
+            string? fallbackText = null;
+            foreach (var part in parts.EnumerateArray())
+            {
+                if (!part.TryGetProperty("text", out var textProp))
+                {
+                    continue;
+                }
+
+                var candidateText = textProp.GetString();
+                if (string.IsNullOrWhiteSpace(candidateText))
+                {
+                    continue;
+                }
+
+                var isThought = part.TryGetProperty("thought", out var thoughtProp) &&
+                    thoughtProp.ValueKind == JsonValueKind.True;
+                if (!isThought)
+                {
+                    text = candidateText;
+                    break;
+                }
+
+                fallbackText ??= candidateText;
+            }
+
+            text ??= fallbackText;
+
             if (string.IsNullOrWhiteSpace(text))
-                throw new FormatException("Boş yanıt.");
+            {
+                throw new AiServiceUnavailableException("Gemini API metin içeriği boş döndü.");
+            }
 
-            using var payload = JsonDocument.Parse(text);
-            if (payload.RootElement.ValueKind != JsonValueKind.Object)
-                throw new FormatException("Yanıt bir JSON nesnesi değil.");
-            return payload.RootElement.Clone();
+            return UnwrapJsonText(text);
         }
         catch (AiServiceUnavailableException)
         {
             throw;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (Exception ex)
         {
-            throw; // the caller cancelled; this is not a service failure
-        }
-        catch (OperationCanceledException ex)
-        {
-            throw new AiServiceUnavailableException("Yapay zeka servisi zamanında yanıt vermedi. Lütfen tekrar deneyin.", ex);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new AiServiceUnavailableException("Yapay zeka servisine bağlanılamadı. İnternet bağlantınızı kontrol edin.", ex);
-        }
-        catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or ArgumentOutOfRangeException)
-        {
-            throw Malformed(ex);
-        }
-        finally
-        {
-            response?.Dispose();
-            request?.Dispose();
+            throw new AiServiceUnavailableException("Gemini API yanıtı geçerli JSON formatında değil.", ex);
         }
     }
 
-    private static string StatusMessage(HttpStatusCode code) => (int)code switch
+    internal static string UnwrapJsonText(string text)
     {
-        400 or 401 or 403 => "Gemini API anahtarı geçersiz veya yetkisiz. Anahtarınızı kontrol edin.",
-        404 => "Gemini modeli bulunamadı. appsettings.json içindeki Gemini:Model değerini kontrol edin (örn. gemini-2.5-flash).",
-        429 => "Gemini API kullanım kotası doldu. Biraz bekleyip tekrar deneyin.",
-        >= 500 => "Gemini servisi şu anda yanıt veremiyor. Daha sonra tekrar deneyin.",
-        _ => $"Gemini servisi beklenmeyen bir hata döndürdü ({(int)code})."
-    };
+        var trimmed = text.Trim();
+        var fenceMatch = MarkdownFenceRegex.Match(trimmed);
+        if (fenceMatch.Success)
+        {
+            return fenceMatch.Groups[1].Value.Trim();
+        }
 
-    private static AiServiceUnavailableException Malformed(Exception inner) =>
-        new("Yapay zekadan gelen yanıt anlaşılamadı. Lütfen tekrar deneyin.", inner);
+        // Fallback: extract first JSON object or array block if surrounded by prose
+        var firstBrace = trimmed.IndexOf('{');
+        var lastBrace = trimmed.LastIndexOf('}');
+        if (firstBrace >= 0 && lastBrace > firstBrace)
+        {
+            return trimmed[firstBrace..(lastBrace + 1)];
+        }
 
-    private static string RequireString(JsonElement o, string name) =>
-        OptionalString(o, name) is { Length: > 0 } s ? s : throw new KeyNotFoundException(name);
-
-    private static double RequireNumber(JsonElement o, string name) =>
-        OptionalNumber(o, name) ?? throw new KeyNotFoundException(name);
-
-    private static string? OptionalString(JsonElement o, string name) =>
-        o.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
-
-    private static double? OptionalNumber(JsonElement o, string name) =>
-        o.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : null;
-
-    private static JsonObject Str(bool nullable = false) => TypeSchema("STRING", nullable);
-    private static JsonObject Num(bool nullable = false) => TypeSchema("NUMBER", nullable);
-
-    private static JsonObject ArrayOfStrings() => new() { ["type"] = "ARRAY", ["items"] = Str() };
-
-    private static JsonObject TypeSchema(string type, bool nullable)
-    {
-        var s = new JsonObject { ["type"] = type };
-        if (nullable)
-            s["nullable"] = true;
-        return s;
+        return trimmed;
     }
 
-    private static JsonObject ObjectSchema(params (string Name, JsonObject Schema)[] props)
+    private static TPayload DeserializePayload<TPayload>(string jsonText, string errorMessage)
+        where TPayload : class
     {
-        var properties = new JsonObject();
-        foreach (var (name, schema) in props)
-            properties[name] = schema;
-        return new JsonObject { ["type"] = "OBJECT", ["properties"] = properties };
+        try
+        {
+            var payload = JsonSerializer.Deserialize<TPayload>(jsonText, JsonOptions);
+            if (payload is null)
+            {
+                throw new AiServiceUnavailableException(errorMessage);
+            }
+
+            return payload;
+        }
+        catch (AiServiceUnavailableException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new AiServiceUnavailableException(errorMessage, ex);
+        }
+    }
+
+    private string? ResolveApiKey()
+    {
+        var configured = _configuration["Gemini:ApiKey"];
+        if (IsValidKeyValue(configured))
+        {
+            return configured!.Trim();
+        }
+
+        var envKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        if (IsValidKeyValue(envKey))
+        {
+            return envKey!.Trim();
+        }
+
+        return null;
+    }
+
+    private static bool IsValidKeyValue(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains("REPLACE", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("API_KEY", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static string Truncate(string value, int maxLength)
+    {
+        return value.Length <= maxLength ? value : value[..maxLength];
+    }
+
+    private sealed class PresetPayload
+    {
+        public string? PresetName { get; set; }
+        public string? Description { get; set; }
+        public float PitchShiftSemitones { get; set; }
+        public float GateThresholdDb { get; set; } = -45.0f;
+        public float EqLowGainDb { get; set; }
+        public float EqMidGainDb { get; set; }
+        public float EqHighGainDb { get; set; }
+        public float LimiterThresholdDb { get; set; } = -1.0f;
+    }
+
+    private sealed class TagPayload
+    {
+        public string? SuggestedCategory { get; set; }
+        public List<string>? Tags { get; set; }
+        public string? Rationale { get; set; }
+    }
+
+    private sealed class SearchResponsePayload
+    {
+        public List<SearchItemPayload>? Results { get; set; }
+    }
+
+    private sealed class SearchItemPayload
+    {
+        public int AudioTrackId { get; set; }
+        public double ConfidenceScore { get; set; }
+        public string? MatchReason { get; set; }
     }
 }

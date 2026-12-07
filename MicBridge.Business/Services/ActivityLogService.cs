@@ -1,32 +1,76 @@
-using MicBridge.Core.Dtos;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using MicBridge.Core.Entities;
 using MicBridge.Core.Enums;
-using MicBridge.Core.Exceptions;
 using MicBridge.Core.Interfaces;
 
 namespace MicBridge.Business.Services;
 
-/// <summary>Olay günlüğünü yazar ve okur.</summary>
-public class ActivityLogService : IActivityLogService
+/// <summary>
+/// Records and queries persistent studio audit log entries.
+/// </summary>
+public sealed class ActivityLogService : BaseService<ActivityLog>, IActivityLogService
 {
-    private readonly IActivityLogRepository _repository;
-
-    public ActivityLogService(IActivityLogRepository repository) => _repository = repository;
-
-    public async Task LogAsync(ActivityType actionType, string description, string? details = null, int? audioTrackId = null)
+    public ActivityLogService(IUnitOfWork unitOfWork)
+        : base(unitOfWork)
     {
-        await _repository.AddAsync(new ActivityLog(actionType, description, details, audioTrackId));
-        await _repository.SaveChangesAsync();
     }
 
-    public Task<List<ActivityLog>> GetRecentAsync(int count)
+    public async Task<IReadOnlyList<ActivityLog>> GetRecentAsync(
+        int count = 50,
+        CancellationToken cancellationToken = default)
     {
-        if (count <= 0)
-            throw new EntityValidationException("Getirilecek kayıt sayısı sıfırdan büyük olmalıdır.", nameof(count));
-        return _repository.GetRecentAsync(count);
+        var takeCount = Math.Max(1, count);
+        var logs = await UnitOfWork.ActivityLogs.GetAllAsync(cancellationToken).ConfigureAwait(false);
+
+        return logs
+            .OrderByDescending(l => l.Timestamp)
+            .ThenByDescending(l => l.Id)
+            .Take(takeCount)
+            .ToList();
     }
 
-    public Task<List<PlayStatistic>> GetPlayStatisticsAsync() => _repository.GetPlayStatisticsAsync();
+    public async Task<ActivityLog> LogAsync(
+        ActivityActionType actionType,
+        string description,
+        string? details = null,
+        int? relatedEntityId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var log = new ActivityLog
+        {
+            Timestamp = DateTime.UtcNow,
+            ActionType = actionType,
+            Description = description,
+            Details = details,
+            RelatedEntityId = relatedEntityId
+        };
 
-    public Task<Dictionary<ActivityType, int>> GetActionCountsAsync() => _repository.GetActionCountsAsync();
+        await UnitOfWork.ActivityLogs.AddAsync(log, cancellationToken).ConfigureAwait(false);
+        await UnitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        return log;
+    }
+
+    public async Task ClearOlderThanAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default)
+    {
+        var oldLogs = await UnitOfWork.ActivityLogs
+            .FindAsync(l => l.Timestamp < cutoffUtc, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (oldLogs.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var log in oldLogs)
+        {
+            UnitOfWork.ActivityLogs.Remove(log);
+        }
+
+        await UnitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
 }
