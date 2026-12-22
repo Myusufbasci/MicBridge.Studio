@@ -388,6 +388,52 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware,
         var baseCss = BuildTileCssStyles(p);
         var catDotColor = pad.StripColorHex;
         var progWidth = pad.IsPlaying ? Math.Clamp(pad.ProgressPercent, 0, 100) : 0;
+        var isDimmed = pad.StateClass.Contains("dimmed", StringComparison.Ordinal);
+
+        if (isDimmed && !pad.IsPlaying)
+        {
+            var dimBg = StudioPaletteTokens.ToHex(StudioPaletteTokens.Blend(p.Surface, p.Background, 0.28));
+            var dimBorder = StudioPaletteTokens.ToHex(StudioPaletteTokens.Blend(p.Border, p.Background, 0.45));
+            var dimText = StudioPaletteTokens.ToHex(StudioPaletteTokens.Blend(p.Muted, p.Background, 0.45));
+            return baseCss + $$"""
+
+                .pad,
+                .pad:hover,
+                .pad:active,
+                .pad.focused,
+                .pad.dimmed,
+                .pad.dimmed:hover,
+                .pad.dimmed:active,
+                .pad.dimmed.focused {
+                  background-color: {{dimBg}};
+                  border: 1px solid {{dimBorder}};
+                  color: {{dimText}};
+                }
+                .pad-title,
+                .pad.dimmed .pad-title,
+                .cat-name,
+                .duration,
+                .action-play,
+                .pad:hover .action-play,
+                .empty-plus {
+                  color: {{dimText}};
+                }
+                .hotkey-pill,
+                .pad.dimmed .hotkey-pill {
+                  color: {{dimText}};
+                  background-color: {{dimBg}};
+                  border: 1px solid {{dimBorder}};
+                }
+                .cat-dot {
+                  background-color: {{dimBorder}};
+                }
+                .progress-track,
+                .progress-bar {
+                  display: none;
+                  background-color: transparent;
+                }
+                """;
+        }
 
         if (!pad.IsPlaying)
         {
