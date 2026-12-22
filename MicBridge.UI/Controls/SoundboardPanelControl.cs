@@ -288,8 +288,27 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware,
 
         _tileView.TileHtmlTemplate.Template = BuildTileHtmlTemplate();
         _tileView.CustomItemTemplate += OnCustomItemTemplate;
+        _tileView.CustomRowFilter += OnTileCustomRowFilter;
         _tileView.ItemClick += OnTileItemClick;
         _tileView.FocusedRowChanged += OnTileFocusedRowChanged;
+    }
+
+    private void OnTileCustomRowFilter(object? sender, RowFilterEventArgs e)
+    {
+        if (!_selectedCategoryFilterId.HasValue)
+        {
+            return;
+        }
+
+        if (e.ListSourceRow >= 0 && e.ListSourceRow < _pads.Count)
+        {
+            var pad = _pads[e.ListSourceRow];
+            if (!pad.IsAssigned || pad.CategoryId != _selectedCategoryFilterId.Value)
+            {
+                e.Visible = false;
+                e.Handled = true;
+            }
+        }
     }
 
     private void OnCustomItemTemplate(object? sender, TileViewCustomItemTemplateEventArgs e)

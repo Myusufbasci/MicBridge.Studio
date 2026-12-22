@@ -180,10 +180,18 @@ public class LibraryGridControl : XtraUserControl, IStudioThemeAware, IStudioLan
             Caption = StudioLocalizationManager.T("library.col.play"),
             Visible = true,
             VisibleIndex = 0,
-            Width = 54,
-            MaxWidth = 60,
+            Width = 66,
+            MinWidth = 62,
+            MaxWidth = 72,
             ColumnEdit = _playButtonEditor
         };
+        _colPlay.AppearanceHeader.TextOptions.HAlignment = HorzAlignment.Center;
+        _colPlay.AppearanceHeader.Options.UseTextOptions = true;
+        _colPlay.AppearanceCell.TextOptions.HAlignment = HorzAlignment.Center;
+        _colPlay.AppearanceCell.Options.UseTextOptions = true;
+        _playButtonEditor.Appearance.TextOptions.HAlignment = HorzAlignment.Center;
+        _playButtonEditor.Appearance.Options.UseTextOptions = true;
+        _playButtonEditor.Buttons[0].ImageOptions.Location = ImageLocation.MiddleCenter;
         _colPlay.OptionsColumn.AllowEdit = true;
         _colPlay.OptionsColumn.AllowSort = DefaultBoolean.False;
         _colPlay.OptionsColumn.AllowGroup = DefaultBoolean.False;

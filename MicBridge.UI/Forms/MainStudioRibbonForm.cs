@@ -50,6 +50,22 @@ public sealed class MainStudioRibbonForm : BaseStudioForm
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd,
+        IntPtr hWndInsertAfter,
+        int x,
+        int y,
+        int cx,
+        int cy,
+        uint uFlags);
+
+    private static readonly IntPtr HwndTopMost = new(-1);
+    private static readonly IntPtr HwndNoTopMost = new(-2);
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+
     private readonly ISoundboardService _soundboardService;
     private readonly IAudioTrackService _trackService;
     private readonly ICategoryService _categoryService;
@@ -772,6 +788,17 @@ public sealed class MainStudioRibbonForm : BaseStudioForm
     {
         _overlayAlwaysOnTop = enabled;
         TopMost = enabled;
+        if (IsHandleCreated)
+        {
+            SetWindowPos(
+                Handle,
+                enabled ? HwndTopMost : HwndNoTopMost,
+                0,
+                0,
+                0,
+                0,
+                SwpNoMove | SwpNoSize | SwpNoActivate);
+        }
         if (_trayAlwaysOnTopItem is not null)
         {
             _trayAlwaysOnTopItem.Checked = enabled;
