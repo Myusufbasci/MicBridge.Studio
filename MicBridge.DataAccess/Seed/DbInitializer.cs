@@ -220,7 +220,7 @@ public static class DbInitializer
             {
                 Timestamp = now.AddMinutes(-4),
                 ActionType = ActivityActionType.AiPrompt,
-                Description = "Gemini AI ses asistanı bağlantısı doğrulandı.",
+                Description = "AI ses asistanı bağlantısı doğrulandı.",
                 Details = "Akıllı preset üretimi ve doğal dil ses araması kullanıma hazır."
             }
         };

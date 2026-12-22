@@ -27,4 +27,10 @@ public interface IAiAssistantService
         string query,
         IReadOnlyList<AudioTrack> catalog,
         CancellationToken cancellationToken = default);
+
+    Task<AiAudioGenerationDto> GenerateVoiceClipAsync(
+        string textPrompt,
+        string voiceName,
+        string outputDirectory,
+        CancellationToken cancellationToken = default);
 }

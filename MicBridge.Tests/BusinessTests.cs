@@ -485,7 +485,7 @@ public class BusinessTests
         var preset = await ai.GenerateVoicePresetAsync("Gece radyo spikeri");
 
         Assert.NotNull(capturedUri);
-        Assert.Contains("/gemini-4-hydrogen:generateContent", capturedUri!.AbsoluteUri);
+        Assert.Contains("/gemini-4-helium:generateContent", capturedUri!.AbsoluteUri);
         Assert.NotNull(capturedRequestJson);
         using var reqDoc = System.Text.Json.JsonDocument.Parse(capturedRequestJson!);
         var thinkingLevel = reqDoc.RootElement
@@ -498,6 +498,188 @@ public class BusinessTests
         Assert.Equal("Gece Radyosu", preset.PresetName);
         Assert.Equal(-1.0f, preset.PitchShiftSemitones);
         Assert.Equal(3.5f, preset.EqLowGainDb);
+    }
+
+    [Fact]
+    public async Task GeminiAiService_FallsBack_ToSecondaryModel_OnHttp503()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Gemini:ApiKey"] = "test-live-key-fallback"
+            })
+            .Build();
+
+        var attemptedUris = new List<string>();
+        var okJson = """{"presetName":"Yedek Model Preseti","description":"503 sonrası yedek model","pitchShiftSemitones":0.0,"gateThresholdDb":-45.0,"eqLowGainDb":2.0,"eqMidGainDb":0.0,"eqHighGainDb":1.5,"limiterThresholdDb":-1.0}""";
+
+        using var client = new HttpClient(new StubHttpMessageHandler(req =>
+        {
+            var uri = req.RequestUri!.AbsoluteUri;
+            attemptedUris.Add(uri);
+            if (uri.Contains("/gemini-4-helium:generateContent", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    Content = new StringContent("""{"error":{"code":503,"message":"high demand"}}""", Encoding.UTF8, "application/json")
+                };
+            }
+
+            return BuildGeminiEnvelopeResponse(okJson);
+        }));
+
+        var ai = new GeminiAiService(config, client);
+        var preset = await ai.GenerateVoicePresetAsync("Yayın sesi");
+
+        Assert.Equal(2, attemptedUris.Count);
+        Assert.Contains("/gemini-4-helium:generateContent", attemptedUris[0]);
+        Assert.Contains("/gemini-4-hydrogen:generateContent", attemptedUris[1]);
+        Assert.Equal("Yedek Model Preseti", preset.PresetName);
+    }
+
+    [Fact]
+    public async Task GeminiAiService_GenerateVoiceClipAsync_WritesDirectWavResponse_And_ReturnsMetadata()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Gemini:ApiKey"] = "test-live-key-tts-wav"
+            })
+            .Build();
+
+        // Build a valid 0.5-second 24kHz 16-bit mono WAV in memory
+        byte[] wavPayload;
+        using (var ms = new MemoryStream())
+        {
+            using (var writer = new WaveFileWriter(ms, new WaveFormat(24000, 16, 1)))
+            {
+                var samples = new byte[24000]; // 0.5s * 24000 Hz * 2 bytes = 24000 bytes
+                writer.Write(samples, 0, samples.Length);
+            }
+
+            wavPayload = ms.ToArray();
+        }
+
+        Uri? capturedUri = null;
+        string? capturedRequestJson = null;
+
+        using var client = new HttpClient(new StubHttpMessageHandler(req =>
+        {
+            capturedUri = req.RequestUri;
+            capturedRequestJson = req.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+            return BuildGeminiAudioEnvelopeResponse(wavPayload, "audio/wav");
+        }));
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"micbridge_tts_test_{Guid.NewGuid():N}");
+        try
+        {
+            var ai = new GeminiAiService(config, client);
+            var result = await ai.GenerateVoiceClipAsync(
+                "Heyecanlı spiker gibi: Yayın başlıyor, hoş geldiniz!",
+                "Puck",
+                tempDir);
+
+            Assert.NotNull(capturedUri);
+            Assert.Contains("/gemini-3.8-flash-tts:generateContent", capturedUri!.AbsoluteUri);
+            Assert.NotNull(capturedRequestJson);
+            using var reqDoc = System.Text.Json.JsonDocument.Parse(capturedRequestJson!);
+            var modalities = reqDoc.RootElement.GetProperty("generationConfig").GetProperty("responseModalities");
+            Assert.Equal("AUDIO", modalities[0].GetString());
+            var voiceName = reqDoc.RootElement
+                .GetProperty("generationConfig")
+                .GetProperty("speechConfig")
+                .GetProperty("voiceConfig")
+                .GetProperty("prebuiltVoiceConfig")
+                .GetProperty("voiceName")
+                .GetString();
+            Assert.Equal("Puck", voiceName);
+
+            Assert.True(File.Exists(result.FilePath));
+            var savedBytes = await File.ReadAllBytesAsync(result.FilePath);
+            Assert.Equal("RIFF", Encoding.ASCII.GetString(savedBytes, 0, 4));
+            Assert.Equal("WAVE", Encoding.ASCII.GetString(savedBytes, 8, 4));
+            Assert.Equal("gemini-3.8-flash-tts", result.ModelUsed);
+            Assert.Equal("Puck", result.VoiceName);
+            Assert.InRange(result.DurationSeconds, 0.45, 0.55);
+            Assert.True(result.FileSizeKb > 0);
+            Assert.False(string.IsNullOrWhiteSpace(result.Title));
+            Assert.True(result.Title.Length <= 50);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task GeminiAiService_GenerateVoiceClipAsync_FallsBackOn503_And_WrapsRawPcmAsWav()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Gemini:ApiKey"] = "test-live-key-tts-fallback"
+            })
+            .Build();
+
+        // 1.0 second of 24kHz 16-bit mono raw PCM (48000 bytes, no RIFF header)
+        var rawPcm = new byte[48000];
+        var attemptedUris = new List<string>();
+
+        using var client = new HttpClient(new StubHttpMessageHandler(req =>
+        {
+            var uri = req.RequestUri!.AbsoluteUri;
+            attemptedUris.Add(uri);
+
+            if (uri.Contains("/gemini-3.8-flash-tts:generateContent", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    Content = new StringContent("""{"error":{"code":503,"message":"overloaded"}}""", Encoding.UTF8, "application/json")
+                };
+            }
+
+            return BuildGeminiAudioEnvelopeResponse(rawPcm, "audio/L16;codec=pcm;rate=24000");
+        }));
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"micbridge_tts_pcm_{Guid.NewGuid():N}");
+        try
+        {
+            var ai = new GeminiAiService(config, client);
+            var result = await ai.GenerateVoiceClipAsync(
+                "Dramatik tonla: Hazır mısınız? Başlıyoruz.",
+                "Charon",
+                tempDir);
+
+            Assert.Equal(2, attemptedUris.Count);
+            Assert.Contains("/gemini-3.8-flash-tts:generateContent", attemptedUris[0]);
+            Assert.Contains("/gemini-3.8-flash-lite-tts:generateContent", attemptedUris[1]);
+
+            Assert.Equal("gemini-3.8-flash-lite-tts", result.ModelUsed);
+            Assert.Equal("Charon", result.VoiceName);
+            Assert.True(File.Exists(result.FilePath));
+
+            var savedBytes = await File.ReadAllBytesAsync(result.FilePath);
+            Assert.Equal(44 + rawPcm.Length, savedBytes.Length);
+            Assert.Equal("RIFF", Encoding.ASCII.GetString(savedBytes, 0, 4));
+            Assert.Equal("WAVE", Encoding.ASCII.GetString(savedBytes, 8, 4));
+
+            using var reader = new WaveFileReader(result.FilePath);
+            Assert.Equal(24000, reader.WaveFormat.SampleRate);
+            Assert.Equal(1, reader.WaveFormat.Channels);
+            Assert.Equal(16, reader.WaveFormat.BitsPerSample);
+            Assert.InRange(reader.TotalTime.TotalSeconds, 0.95, 1.05);
+            Assert.InRange(result.DurationSeconds, 0.95, 1.05);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
     }
 
     [Fact]
@@ -554,6 +736,35 @@ public class BusinessTests
                   "content": {
                     "parts": [
                       { "text": {{escaped}} }
+                    ]
+                  }
+                }
+              ]
+            }
+            """;
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(envelope, Encoding.UTF8, "application/json")
+        };
+    }
+
+    private static HttpResponseMessage BuildGeminiAudioEnvelopeResponse(byte[] audioBytes, string mimeType)
+    {
+        var base64 = Convert.ToBase64String(audioBytes);
+        var escapedMime = System.Text.Json.JsonSerializer.Serialize(mimeType);
+        var envelope = $$"""
+            {
+              "candidates": [
+                {
+                  "content": {
+                    "parts": [
+                      {
+                        "inlineData": {
+                          "mimeType": {{escapedMime}},
+                          "data": "{{base64}}"
+                        }
+                      }
                     ]
                   }
                 }

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using DevExpress.Utils;
@@ -18,17 +20,18 @@ using MicBridge.Core.Entities;
 using MicBridge.Core.Exceptions;
 using MicBridge.Core.Interfaces;
 using MicBridge.Core.Theme;
+using MicBridge.UI.Localization;
 using MicBridge.UI.Theme;
 
 namespace MicBridge.UI.Controls;
 
 /// <summary>
-/// Google Gemini AI Studio workspace featuring all 3 required AI scenarios:
-/// (1) Natural-language Voice DSP Preset generator with live parameter preview & save/apply,
-/// (2) Semantic Soundboard Search with confidence scores & one-click playback,
-/// (3) Automatic Category & Tag suggester persisting directly to SQLite.
+/// AI Studio workspace featuring all 3 required AI scenarios:
+/// (1) Natural-language Voice DSP Preset generator with live parameter preview &amp; save/apply,
+/// (2) Semantic Soundboard Search with confidence scores &amp; one-click playback,
+/// (3) Automatic Category &amp; Tag suggester persisting directly to SQLite.
 /// </summary>
-public class AiStudioControl : XtraUserControl, IStudioThemeAware
+public class AiStudioControl : XtraUserControl, IStudioThemeAware, IStudioLanguageAware
 {
     private readonly IAiAssistantService _aiService;
     private readonly IVoicePresetService _presetService;
@@ -44,12 +47,17 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
     // Header
     private PanelControl _headerPanel = null!;
     private LabelControl _headerTitle = null!;
-    private LabelControl _apiStatusPill = null!;
     private XtraTabControl _tabControl = null!;
+    private XtraTabPage _tabPreset = null!;
+    private XtraTabPage _tabSearch = null!;
+    private XtraTabPage _tabTags = null!;
+    private XtraTabPage _tabVoiceGen = null!;
 
     // Tab 1: Voice Preset Generator
     private PanelControl _presetInputCard = null!;
     private PanelControl _presetResultCard = null!;
+    private LabelControl _presetPromptLabel = null!;
+    private LabelControl _presetExamplesLabel = null!;
     private MemoEdit _presetPromptEdit = null!;
     private SimpleButton _btnGeneratePreset = null!;
     private SimpleButton _btnOfflinePreset = null!;
@@ -63,31 +71,73 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
     // Tab 2: Semantic Search
     private PanelControl _searchTopCard = null!;
     private PanelControl _searchMatchCard = null!;
+    private LabelControl _searchPromptLabel = null!;
     private TextEdit _searchPromptEdit = null!;
     private SimpleButton _btnSemanticSearch = null!;
     private SimpleButton _btnOfflineSearch = null!;
     private GridControl _searchResultsGrid = null!;
     private GridView _searchResultsView = null!;
+    private GridColumn _colSearchConfidence = null!;
+    private GridColumn _colSearchTrack = null!;
+    private GridColumn _colSearchReason = null!;
+    private GridColumn _colSearchSlot = null!;
     private LabelControl _matchTitleLabel = null!;
     private LabelControl _matchReasonLabel = null!;
     private LabelControl _matchConfidencePill = null!;
     private SimpleButton _btnPlayMatched = null!;
     private AiSearchResultDto? _selectedMatch;
 
-    // Tab 3: Auto Tag & Category Suggester
+    // Tab 3: Batch Auto Tag & Category Suggester
     private PanelControl _tagInputCard = null!;
     private PanelControl _tagResultCard = null!;
-    private SearchLookUpEdit _tagTrackLookup = null!;
-    private TextEdit _tagManualInput = null!;
+    private LabelControl _tagSelectLabel = null!;
+    private SimpleButton _btnTagSelectAll = null!;
+    private SimpleButton _btnTagClearSelection = null!;
+    private GridControl _tagTracksGrid = null!;
+    private GridView _tagTracksView = null!;
+    private GridColumn _colTagTitle = null!;
+    private GridColumn _colTagCategory = null!;
+    private GridColumn _colTagExisting = null!;
     private SimpleButton _btnSuggestTags = null!;
     private SimpleButton _btnOfflineTags = null!;
-    private LabelControl _tagCategoryBadge = null!;
-    private LabelControl _tagPillsLabel = null!;
-    private LabelControl _tagRationaleLabel = null!;
+    private LabelControl _tagSelectionCountLabel = null!;
+    private LabelControl _tagResultHeaderLabel = null!;
+    private GridControl _tagResultsGrid = null!;
+    private GridView _tagResultsView = null!;
+    private GridColumn _colTagResTrack = null!;
+    private GridColumn _colTagResCategory = null!;
+    private GridColumn _colTagResTags = null!;
+    private GridColumn _colTagResRationale = null!;
+    private LabelControl _tagResultStatusLabel = null!;
     private SimpleButton _btnApplyTagsToTrack = null!;
-    private AiTagSuggestionDto? _currentTagSuggestion;
+    private List<TagTrackRow> _tagTrackRows = new();
+    private readonly SimpleButton _removeSuggestion = new() { Dock = DockStyle.Fill };
+    private readonly SimpleButton _clearTags = new() { Dock = DockStyle.Fill };
+    private System.ComponentModel.BindingList<TagSuggestionRow> _tagSuggestionRows = new();
+
+    // Tab 4: AI Voice Clip Generator (TTS)
+    private PanelControl _voiceGenInputCard = null!;
+    private PanelControl _voiceGenResultCard = null!;
+    private LabelControl _voiceGenPromptLabel = null!;
+    private MemoEdit _voiceGenPromptEdit = null!;
+    private LabelControl _voiceGenVoiceLabel = null!;
+    private ComboBoxEdit _voiceGenVoiceCombo = null!;
+    private LabelControl _voiceGenExamplesLabel = null!;
+    private readonly List<SimpleButton> _voiceGenChipButtons = new();
+    private SimpleButton _btnGenerateVoiceClip = null!;
+    private LabelControl _voiceGenResultHeaderLabel = null!;
+    private LabelControl _voiceGenTitleLabel = null!;
+    private TextEdit _voiceGenTitleEdit = null!;
+    private LabelControl _voiceGenSummaryLabel = null!;
+    private SimpleButton _btnPreviewVoiceClip = null!;
+    private SimpleButton _btnSaveVoiceClip = null!;
+    private SimpleButton _btnSaveAndAssignVoiceClip = null!;
+    private AiAudioGenerationDto? _currentVoiceClip;
+    private AudioTrack? _savedVoiceTrack;
 
     public event EventHandler<VoicePreset>? PresetApplied;
+    public event EventHandler<AudioTrack>? TrackGenerated;
+    public event EventHandler<AudioTrack>? TrackAssignRequested;
 
     public AiStudioControl(
         IAiAssistantService aiService,
@@ -105,73 +155,61 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
 
         BuildLayout();
+        ApplyLanguage();
         ApplyTheme(StudioThemeManager.CurrentPalette);
     }
 
     private void BuildLayout()
     {
         Dock = DockStyle.Fill;
-        Padding = new Padding(12);
+        Padding = new Padding(10, 8, 10, 8);
 
         // Header card with API key status pill
         _headerPanel = new PanelControl
         {
             Dock = DockStyle.Top,
-            Height = 56,
-            Padding = new Padding(14, 10, 14, 10)
+            Height = 46,
+            Padding = new Padding(12, 6, 12, 6)
         };
 
         _headerTitle = new LabelControl
         {
             Dock = DockStyle.Left,
             AutoSizeMode = LabelAutoSizeMode.None,
-            Width = 340,
-            Text = "Google Gemini AI Ses Stüdyosu",
+            Width = 360,
             Appearance =
             {
-                Font = new Font("Segoe UI Semibold", 12.5f, FontStyle.Bold),
-                TextOptions = { VAlignment = VertAlignment.Center }
+                Font = new Font("Segoe UI Semibold", 11.5f, FontStyle.Bold),
+                TextOptions = { VAlignment = VertAlignment.Center, HotkeyPrefix = HKeyPrefix.None },
+                Options = { UseTextOptions = true }
             }
         };
 
-        _apiStatusPill = new LabelControl
-        {
-            Dock = DockStyle.Right,
-            AutoSizeMode = LabelAutoSizeMode.None,
-            Width = 310,
-            Text = _aiService.IsApiKeyConfigured
-                ? "●  Gemini API Bağlı"
-                : "●  API Anahtarı Yok — Çevrimdışı Demo Destekli",
-            Appearance =
-            {
-                Font = new Font("Segoe UI Semibold", 8.75f, FontStyle.Bold),
-                TextOptions = { HAlignment = HorzAlignment.Center, VAlignment = VertAlignment.Center }
-            }
-        };
-
-        _headerPanel.Controls.Add(_apiStatusPill);
         _headerPanel.Controls.Add(_headerTitle);
 
-        var spacer = new Panel { Dock = DockStyle.Top, Height = 10, BackColor = Color.Transparent };
+        var spacer = new Panel { Dock = DockStyle.Top, Height = 6, BackColor = Color.Transparent };
 
         // 3-Tab AI Workspace
         _tabControl = new XtraTabControl
         {
             Dock = DockStyle.Fill
         };
-        _tabControl.AppearancePage.Header.Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold);
+        _tabControl.AppearancePage.Header.Font = new Font("Segoe UI Semibold", 9.25f, FontStyle.Bold);
         _tabControl.AppearancePage.Header.Options.UseFont = true;
 
-        var tabPreset = new XtraTabPage { Text = "1. Ses Efekti Üretici (DSP Preset)" };
-        BuildPresetGeneratorTab(tabPreset);
+        _tabPreset = new XtraTabPage();
+        BuildPresetGeneratorTab(_tabPreset);
 
-        var tabSearch = new XtraTabPage { Text = "2. Akıllı Ses Arama (Semantic)" };
-        BuildSemanticSearchTab(tabSearch);
+        _tabSearch = new XtraTabPage();
+        BuildSemanticSearchTab(_tabSearch);
 
-        var tabTags = new XtraTabPage { Text = "3. Otomatik Kategori && Etiket" };
-        BuildAutoTagTab(tabTags);
+        _tabTags = new XtraTabPage();
+        BuildAutoTagTab(_tabTags);
 
-        _tabControl.TabPages.AddRange(new[] { tabPreset, tabSearch, tabTags });
+        _tabVoiceGen = new XtraTabPage { Text = "Ses Üretici" };
+        BuildVoiceGeneratorTab(_tabVoiceGen);
+
+        _tabControl.TabPages.AddRange(new[] { _tabPreset, _tabSearch, _tabTags, _tabVoiceGen });
 
         Controls.Add(_tabControl);
         Controls.Add(spacer);
@@ -180,7 +218,7 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
 
     private void BuildPresetGeneratorTab(XtraTabPage page)
     {
-        page.Padding = new Padding(12);
+        page.Padding = new Padding(8);
 
         var grid = new TableLayoutPanel
         {
@@ -193,7 +231,7 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54));
 
         // Left: Prompt input & quick chips
-        _presetInputCard = new PanelControl { Dock = DockStyle.Fill, Padding = new Padding(16) };
+        _presetInputCard = new PanelControl { Dock = DockStyle.Fill, Padding = new Padding(12) };
 
         var leftLayout = new TableLayoutPanel
         {
@@ -202,44 +240,47 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
             RowCount = 5,
             BackColor = Color.Transparent
         };
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 110));
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
 
-        leftLayout.Controls.Add(CreateSectionLabel("Nasıl bir ses tonu istiyorsunuz?"), 0, 0);
+        _presetPromptLabel = CreateSectionLabel(string.Empty);
+        leftLayout.Controls.Add(_presetPromptLabel, 0, 0);
 
-        _presetPromptEdit = new MemoEdit { Dock = DockStyle.Fill };
-        _presetPromptEdit.Properties.NullValuePrompt = "Örn: Sıcak gece radyo spikeri, hafif bas vurgulu ve temiz gürültü kapısı...";
+        _presetPromptEdit = new MemoEdit { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 6) };
         leftLayout.Controls.Add(_presetPromptEdit, 0, 1);
 
-        leftLayout.Controls.Add(CreateMutedLabel("Hızlı Örnek İstemler:"), 0, 2);
+        _presetExamplesLabel = CreateMutedLabel(string.Empty);
+        leftLayout.Controls.Add(_presetExamplesLabel, 0, 2);
 
         var chipsFlow = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             BackColor = Color.Transparent,
-            Padding = new Padding(0, 4, 0, 0)
+            Padding = new Padding(0, 2, 0, 0),
+            Margin = new Padding(0)
         };
-        var suggestions = new[]
+        var chipKeys = new[]
         {
-            "Askeri telsiz pilotu",
-            "Gece radyo spikeri",
-            "Derin robotik ses",
-            "Sıcak podcast"
+            "ai.preset.chip_1",
+            "ai.preset.chip_2",
+            "ai.preset.chip_3",
+            "ai.preset.chip_4"
         };
-        foreach (var text in suggestions)
+        foreach (var key in chipKeys)
         {
+            var chipKey = key;
             var chip = new SimpleButton
             {
-                Text = text,
+                Tag = chipKey,
                 AutoWidthInLayoutControl = true,
-                Width = 150,
-                Height = 30,
-                Margin = new Padding(0, 0, 8, 8)
+                Width = 152,
+                Height = 28,
+                Margin = new Padding(0, 0, 6, 6)
             };
-            chip.Click += (_, _) => _presetPromptEdit.Text = text;
+            chip.Click += (_, _) => _presetPromptEdit.Text = StudioLocalizationManager.T(chipKey);
             _chipButtons.Add(chip);
             chipsFlow.Controls.Add(chip);
         }
@@ -247,30 +288,29 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
 
         var actionsFlow = new FlowLayoutPanel
         {
-            Dock = DockStyle.Bottom,
-            Height = 44,
+            Dock = DockStyle.Fill,
+            WrapContents = false,
+            Padding = new Padding(0, 4, 0, 0),
+            Margin = new Padding(0),
             BackColor = Color.Transparent
         };
 
-        _btnGeneratePreset = new SimpleButton { Text = "Gemini ile Preset Üret", Width = 190, Height = 38, Margin = new Padding(0, 0, 10, 0) };
+        _btnGeneratePreset = new SimpleButton { Text = "Profil Üret", Width = 170, Height = 34, Margin = new Padding(0, 0, 8, 0) };
         _btnGeneratePreset.ImageOptions.SvgImageSize = new Size(16, 16);
         _btnGeneratePreset.Click += async (_, _) => await GeneratePresetAsync(forceOffline: false);
 
-        _btnOfflinePreset = new SimpleButton { Text = "Çevrimdışı Demo Önizle", Width = 175, Height = 38 };
+        _btnOfflinePreset = new SimpleButton { Text = "Hızlı Önizleme", Width = 148, Height = 34, Margin = new Padding(0) };
         _btnOfflinePreset.Click += async (_, _) => await GeneratePresetAsync(forceOffline: true);
 
         actionsFlow.Controls.Add(_btnGeneratePreset);
         actionsFlow.Controls.Add(_btnOfflinePreset);
-
-        var bottomHolder = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
-        bottomHolder.Controls.Add(actionsFlow);
-        leftLayout.Controls.Add(bottomHolder, 0, 4);
+        leftLayout.Controls.Add(actionsFlow, 0, 4);
 
         _presetInputCard.Controls.Add(leftLayout);
         grid.Controls.Add(_presetInputCard, 0, 0);
 
         // Right: Live DSP parameter visualization & Apply/Save
-        _presetResultCard = new PanelControl { Dock = DockStyle.Fill, Padding = new Padding(16), Margin = new Padding(12, 0, 0, 0) };
+        _presetResultCard = new PanelControl { Dock = DockStyle.Fill, Padding = new Padding(12), Margin = new Padding(10, 0, 0, 0) };
 
         var rightLayout = new TableLayoutPanel
         {
@@ -279,19 +319,19 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
             RowCount = 4,
             BackColor = Color.Transparent
         };
-        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
-        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
         rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
 
         _presetNameLabel = new LabelControl
         {
             Dock = DockStyle.Fill,
             AutoSizeMode = LabelAutoSizeMode.None,
-            Text = "Henüz bir preset üretilmedi",
+            Text = "Henüz bir profil üretilmedi",
             Appearance =
             {
-                Font = new Font("Segoe UI Semibold", 12f, FontStyle.Bold)
+                Font = new Font("Segoe UI Semibold", 11.5f, FontStyle.Bold)
             }
         };
         rightLayout.Controls.Add(_presetNameLabel, 0, 0);
@@ -300,10 +340,10 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         {
             Dock = DockStyle.Fill,
             AutoSizeMode = LabelAutoSizeMode.None,
-            Text = "Soldan bir istem girip Gemini AI veya Çevrimdışı Demo ile DSP parametrelerini önizleyin.",
+            Text = "İstediğiniz ses tonunu yazıp profil oluşturun.",
             Appearance =
             {
-                Font = new Font("Segoe UI", 9f),
+                Font = new Font("Segoe UI", 8.75f),
                 TextOptions = { WordWrap = WordWrap.Wrap }
             }
         };
@@ -315,19 +355,20 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
             ColumnCount = 3,
             RowCount = 6,
             BackColor = Color.Transparent,
-            Padding = new Padding(0, 6, 0, 6)
+            Padding = new Padding(0, 2, 0, 2),
+            Margin = new Padding(0)
         };
-        metricsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+        metricsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
         metricsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        metricsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88));
+        metricsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 78));
 
         var metricSpecs = new (string Label, float Min, float Max, string Unit)[]
         {
             ("Pitch Shift", -12f, 12f, "st"),
             ("Noise Gate", -90f, 0f, "dB"),
-            ("EQ Low (Bas)", -18f, 18f, "dB"),
-            ("EQ Mid (Orta)", -18f, 18f, "dB"),
-            ("EQ High (Tiz)", -18f, 18f, "dB"),
+            ("EQ Bas", -18f, 18f, "dB"),
+            ("EQ Orta", -18f, 18f, "dB"),
+            ("EQ Tiz", -18f, 18f, "dB"),
             ("Limiter", -24f, 0f, "dB")
         };
 
@@ -343,7 +384,7 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
                 Text = spec.Label,
                 Appearance =
                 {
-                    Font = new Font("Segoe UI Semibold", 9f),
+                    Font = new Font("Segoe UI Semibold", 8.75f),
                     TextOptions = { VAlignment = VertAlignment.Center }
                 }
             };
@@ -351,7 +392,8 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
             var bar = new ProgressBarControl
             {
                 Dock = DockStyle.Fill,
-                Margin = new Padding(6, 8, 6, 8)
+                Margin = new Padding(6, 4, 6, 4),
+                MinimumSize = new Size(60, 12)
             };
             bar.Properties.Minimum = 0;
             bar.Properties.Maximum = 100;
@@ -365,7 +407,7 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
                 Text = "0.0 " + spec.Unit,
                 Appearance =
                 {
-                    Font = new Font("Consolas", 9.5f, FontStyle.Bold),
+                    Font = new Font("Consolas", 9f, FontStyle.Bold),
                     TextOptions = { HAlignment = HorzAlignment.Far, VAlignment = VertAlignment.Center }
                 }
             };
@@ -382,13 +424,13 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         {
             Text = "Stüdyoya Uygula && Kaydet",
             Dock = DockStyle.Right,
-            Width = 220,
-            Height = 38,
+            Width = 210,
+            Height = 34,
             Enabled = false
         };
         _btnApplySavePreset.Click += async (_, _) => await ApplyAndSavePresetAsync();
 
-        var applyRow = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent, Padding = new Padding(0, 6, 0, 0) };
+        var applyRow = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent, Padding = new Padding(0, 4, 0, 0) };
         applyRow.Controls.Add(_btnApplySavePreset);
         rightLayout.Controls.Add(applyRow, 0, 3);
 
@@ -400,7 +442,7 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
 
     private void BuildSemanticSearchTab(XtraTabPage page)
     {
-        page.Padding = new Padding(12);
+        page.Padding = new Padding(8);
 
         var root = new TableLayoutPanel
         {
@@ -409,12 +451,12 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
             RowCount = 3,
             BackColor = Color.Transparent
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 108));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));
 
         // Top search bar card
-        _searchTopCard = new PanelControl { Dock = DockStyle.Fill, Padding = new Padding(14) };
+        _searchTopCard = new PanelControl { Dock = DockStyle.Fill, Padding = new Padding(10) };
         var searchLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -428,12 +470,11 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         searchLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
         searchLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var searchLbl = CreateSectionLabel("Aradığınız duygu veya sahneyi doğal dille yazın:");
-        searchLayout.Controls.Add(searchLbl, 0, 0);
-        searchLayout.SetColumnSpan(searchLbl, 3);
+        _searchPromptLabel = CreateSectionLabel(string.Empty);
+        searchLayout.Controls.Add(_searchPromptLabel, 0, 0);
+        searchLayout.SetColumnSpan(_searchPromptLabel, 3);
 
         _searchPromptEdit = new TextEdit { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 8, 0) };
-        _searchPromptEdit.Properties.NullValuePrompt = "Örn: Yarış kazandığımda çalacak coşkulu bir şey...";
         _searchPromptEdit.KeyDown += async (_, e) =>
         {
             if (e.KeyCode == Keys.Enter)
@@ -443,10 +484,10 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
             }
         };
 
-        _btnSemanticSearch = new SimpleButton { Text = "Gemini ile Ara", Dock = DockStyle.Fill, Margin = new Padding(0, 3, 8, 0) };
+        _btnSemanticSearch = new SimpleButton { Dock = DockStyle.Fill, Margin = new Padding(0, 3, 8, 0) };
         _btnSemanticSearch.Click += async (_, _) => await RunSemanticSearchAsync(forceOffline: false);
 
-        _btnOfflineSearch = new SimpleButton { Text = "Çevrimdışı Ara", Dock = DockStyle.Fill, Margin = new Padding(0, 3, 0, 0) };
+        _btnOfflineSearch = new SimpleButton { Dock = DockStyle.Fill, Margin = new Padding(0, 3, 0, 0) };
         _btnOfflineSearch.Click += async (_, _) => await RunSemanticSearchAsync(forceOffline: true);
 
         searchLayout.Controls.Add(_searchPromptEdit, 0, 1);
@@ -463,10 +504,11 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         _searchResultsView.OptionsView.ShowGroupPanel = false;
         _searchResultsView.OptionsSelection.EnableAppearanceFocusedCell = false;
 
-        _searchResultsView.Columns.Add(new GridColumn { FieldName = nameof(SearchResultRow.ConfidenceText), Caption = "Uyum %", Visible = true, VisibleIndex = 0, Width = 80 });
-        _searchResultsView.Columns.Add(new GridColumn { FieldName = nameof(SearchResultRow.TrackTitle), Caption = "Eşleşen Ses", Visible = true, VisibleIndex = 1, Width = 220 });
-        _searchResultsView.Columns.Add(new GridColumn { FieldName = nameof(SearchResultRow.MatchReason), Caption = "Yapay Zeka Gerekçesi", Visible = true, VisibleIndex = 2, Width = 360 });
-        _searchResultsView.Columns.Add(new GridColumn { FieldName = nameof(SearchResultRow.SlotText), Caption = "Slot", Visible = true, VisibleIndex = 3, Width = 72 });
+        _colSearchConfidence = new GridColumn { FieldName = nameof(SearchResultRow.ConfidenceText), Visible = true, VisibleIndex = 0, Width = 80 };
+        _colSearchTrack = new GridColumn { FieldName = nameof(SearchResultRow.TrackTitle), Visible = true, VisibleIndex = 1, Width = 220 };
+        _colSearchReason = new GridColumn { FieldName = nameof(SearchResultRow.MatchReason), Visible = true, VisibleIndex = 2, Width = 360 };
+        _colSearchSlot = new GridColumn { FieldName = nameof(SearchResultRow.SlotText), Visible = true, VisibleIndex = 3, Width = 72 };
+        _searchResultsView.Columns.AddRange(new[] { _colSearchConfidence, _colSearchTrack, _colSearchReason, _colSearchSlot });
         _searchResultsView.FocusedRowChanged += (_, _) => UpdateSelectedMatchCard();
         _searchResultsView.DoubleClick += async (_, _) => await PlaySelectedMatchAsync();
         root.Controls.Add(_searchResultsGrid, 0, 1);
@@ -538,7 +580,7 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
 
     private void BuildAutoTagTab(XtraTabPage page)
     {
-        page.Padding = new Padding(12);
+        page.Padding = new Padding(8);
 
         var grid = new TableLayoutPanel
         {
@@ -550,70 +592,367 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
 
-        // Left: Track selector / manual input
-        _tagInputCard = new PanelControl { Dock = DockStyle.Fill, Padding = new Padding(16) };
+        // Left Card: Track Multi-Selector (DevExpress GridControl + CheckBoxRowSelect)
+        _tagInputCard = new PanelControl { Dock = DockStyle.Fill, Padding = new Padding(12) };
         var leftLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 5,
+            RowCount = 3,
             BackColor = Color.Transparent
         };
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
 
-        leftLayout.Controls.Add(CreateSectionLabel("Kütüphaneden Ses Seçin"), 0, 0);
-
-        _tagTrackLookup = new SearchLookUpEdit { Dock = DockStyle.Top, Height = 32 };
-        _tagTrackLookup.Properties.DisplayMember = nameof(AudioTrack.Title);
-        _tagTrackLookup.Properties.ValueMember = nameof(AudioTrack.Id);
-        _tagTrackLookup.Properties.NullText = "Bir ses kaydı seçin...";
-        _tagTrackLookup.Properties.View.Columns.Clear();
-        _tagTrackLookup.Properties.View.Columns.Add(new GridColumn { FieldName = nameof(AudioTrack.Title), Caption = "Başlık", Visible = true, VisibleIndex = 0, Width = 200 });
-        _tagTrackLookup.Properties.View.Columns.Add(new GridColumn { FieldName = nameof(AudioTrack.Tags), Caption = "Mevcut Etiketler", Visible = true, VisibleIndex = 1, Width = 180 });
-        _tagTrackLookup.EditValueChanged += (_, _) =>
+        // Top compact header row: label + Select All / Clear buttons
+        var leftHeaderRow = new TableLayoutPanel
         {
-            if (GetSelectedTagTrack() is { } track)
-            {
-                _tagManualInput.Text = track.Title;
-            }
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 4)
         };
-        leftLayout.Controls.Add(_tagTrackLookup, 0, 1);
+        leftHeaderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        leftHeaderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 98));
+        leftHeaderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 76));
 
-        leftLayout.Controls.Add(CreateMutedLabel("Veya Dosya Adı / Başlık Yazın:"), 0, 2);
+        _tagSelectLabel = CreateSectionLabel("Kütüphaneden Ses Seçin (1 veya daha fazla)");
+        _tagSelectLabel.Appearance.TextOptions.VAlignment = VertAlignment.Center;
+        _tagSelectLabel.Appearance.Options.UseTextOptions = true;
+        leftHeaderRow.Controls.Add(_tagSelectLabel, 0, 0);
 
-        _tagManualInput = new TextEdit { Dock = DockStyle.Top, Height = 32 };
-        _tagManualInput.Properties.NullValuePrompt = "Örn: victory_fanfare_applause.wav";
-        leftLayout.Controls.Add(_tagManualInput, 0, 3);
-
-        var tagBtnFlow = new FlowLayoutPanel
+        _btnTagSelectAll = new SimpleButton
         {
-            Dock = DockStyle.Bottom,
-            Height = 44,
-            BackColor = Color.Transparent
+            Text = "Tümünü Seç",
+            Dock = DockStyle.Fill,
+            Margin = new Padding(4, 1, 4, 1)
         };
+        _btnTagSelectAll.Click += (_, _) =>
+        {
+            _tagTracksView.SelectAll();
+            UpdateTagSelectionCount();
+        };
+        leftHeaderRow.Controls.Add(_btnTagSelectAll, 1, 0);
 
-        _btnSuggestTags = new SimpleButton { Text = "Gemini Etiket Öner", Width = 175, Height = 38, Margin = new Padding(0, 0, 10, 0) };
+        _btnTagClearSelection = new SimpleButton
+        {
+            Text = "Temizle",
+            Dock = DockStyle.Fill,
+            Margin = new Padding(2, 1, 0, 1)
+        };
+        _btnTagClearSelection.Click += (_, _) =>
+        {
+            _tagTracksView.ClearSelection();
+            UpdateTagSelectionCount();
+        };
+        leftHeaderRow.Controls.Add(_btnTagClearSelection, 2, 0);
+
+        leftLayout.Controls.Add(leftHeaderRow, 0, 0);
+
+        // Track multi-select GridControl
+        _tagTracksGrid = new GridControl { Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 6) };
+        _tagTracksView = new GridView(_tagTracksGrid);
+        _tagTracksGrid.MainView = _tagTracksView;
+        _tagTracksView.OptionsSelection.MultiSelect = true;
+        _tagTracksView.OptionsSelection.MultiSelectMode = GridMultiSelectMode.CheckBoxRowSelect;
+        _tagTracksView.OptionsSelection.ShowCheckBoxSelectorInColumnHeader = DefaultBoolean.True;
+        _tagTracksView.OptionsSelection.EnableAppearanceFocusedCell = false;
+        _tagTracksView.OptionsBehavior.Editable = false;
+        _tagTracksView.OptionsView.ShowGroupPanel = false;
+        _tagTracksView.OptionsFind.AlwaysVisible = false;
+
+        _colTagTitle = new GridColumn { FieldName = nameof(TagTrackRow.Title), Caption = "Başlık", Visible = true, VisibleIndex = 0, Width = 175 };
+        _colTagCategory = new GridColumn { FieldName = nameof(TagTrackRow.CategoryName), Caption = "Kategori", Visible = true, VisibleIndex = 1, Width = 110 };
+        _colTagExisting = new GridColumn { FieldName = nameof(TagTrackRow.Tags), Caption = "Mevcut Etiketler", Visible = true, VisibleIndex = 2, Width = 165 };
+        _tagTracksView.Columns.AddRange(new[] { _colTagTitle, _colTagCategory, _colTagExisting });
+        _tagTracksView.SelectionChanged += (_, _) => UpdateTagSelectionCount();
+        _tagTracksView.FocusedRowChanged += (_, _) => UpdateTagSelectionCount();
+
+        leftLayout.Controls.Add(_tagTracksGrid, 0, 1);
+
+        // Bottom action row: Etiketle + Hızlı Öner + selected count label
+        var leftBottomRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 4, 0, 0),
+            Margin = new Padding(0)
+        };
+        leftBottomRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 168));
+        leftBottomRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118));
+        leftBottomRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        _btnSuggestTags = new SimpleButton
+        {
+            Text = "Etiketle",
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 8, 0)
+        };
+        _btnSuggestTags.ImageOptions.SvgImageSize = new Size(16, 16);
         _btnSuggestTags.Click += async (_, _) => await SuggestTagsAsync(forceOffline: false);
 
-        _btnOfflineTags = new SimpleButton { Text = "Çevrimdışı Öner", Width = 145, Height = 38 };
+        _btnOfflineTags = new SimpleButton
+        {
+            Text = "Hızlı Öner",
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 8, 0)
+        };
         _btnOfflineTags.Click += async (_, _) => await SuggestTagsAsync(forceOffline: true);
 
-        tagBtnFlow.Controls.Add(_btnSuggestTags);
-        tagBtnFlow.Controls.Add(_btnOfflineTags);
+        _tagSelectionCountLabel = new LabelControl
+        {
+            Dock = DockStyle.Fill,
+            AutoSizeMode = LabelAutoSizeMode.None,
+            Text = "0 ses seçili",
+            Appearance =
+            {
+                Font = new Font("Segoe UI Semibold", 8.75f),
+                TextOptions = { HAlignment = HorzAlignment.Far, VAlignment = VertAlignment.Center, HotkeyPrefix = HKeyPrefix.None },
+                Options = { UseTextOptions = true }
+            }
+        };
 
-        var tagBtnHolder = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
-        tagBtnHolder.Controls.Add(tagBtnFlow);
-        leftLayout.Controls.Add(tagBtnHolder, 0, 4);
+        leftBottomRow.Controls.Add(_btnSuggestTags, 0, 0);
+        leftBottomRow.Controls.Add(_btnOfflineTags, 1, 0);
+        leftBottomRow.Controls.Add(_tagSelectionCountLabel, 2, 0);
+        leftLayout.Controls.Add(leftBottomRow, 0, 2);
 
         _tagInputCard.Controls.Add(leftLayout);
         grid.Controls.Add(_tagInputCard, 0, 0);
 
-        // Right: Suggested category + tags + Apply button
-        _tagResultCard = new PanelControl { Dock = DockStyle.Fill, Padding = new Padding(16), Margin = new Padding(12, 0, 0, 0) };
+        // Right Card: Batch Preview Results Grid + Apply button
+        _tagResultCard = new PanelControl { Dock = DockStyle.Fill, Padding = new Padding(12), Margin = new Padding(10, 0, 0, 0) };
+        var rightLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4,
+            BackColor = Color.Transparent
+        };
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+
+        _tagResultHeaderLabel = CreateSectionLabel("Önerilen Kategori ve Etiketler");
+        _tagResultHeaderLabel.Appearance.TextOptions.VAlignment = VertAlignment.Center;
+        _tagResultHeaderLabel.Appearance.Options.UseTextOptions = true;
+        rightLayout.Controls.Add(_tagResultHeaderLabel, 0, 0);
+
+        _tagResultsGrid = new GridControl { Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 6) };
+        _tagResultsView = new GridView(_tagResultsGrid);
+        _tagResultsGrid.MainView = _tagResultsView;
+        _tagResultsView.OptionsSelection.MultiSelect = true;
+        _tagResultsView.OptionsSelection.MultiSelectMode = GridMultiSelectMode.CheckBoxRowSelect;
+        _tagResultsView.OptionsSelection.ShowCheckBoxSelectorInColumnHeader = DefaultBoolean.True;
+        _tagResultsView.OptionsSelection.EnableAppearanceFocusedCell = false;
+        _tagResultsView.OptionsBehavior.Editable = true;
+        _tagResultsView.OptionsBehavior.EditorShowMode = EditorShowMode.MouseDown;
+        _tagResultsView.OptionsView.ShowGroupPanel = false;
+        _tagResultsView.OptionsFind.AlwaysVisible = false;
+
+        _colTagResTrack = new GridColumn { FieldName = nameof(TagSuggestionRow.TrackTitle), Caption = "Ses", Visible = true, VisibleIndex = 0, Width = 140 };
+        _colTagResCategory = new GridColumn { FieldName = nameof(TagSuggestionRow.SuggestedCategory), Caption = "Önerilen Kategori", Visible = true, VisibleIndex = 1, Width = 120 };
+        _colTagResTags = new GridColumn { FieldName = nameof(TagSuggestionRow.FormattedTags), Caption = "Önerilen Etiketler", Visible = true, VisibleIndex = 2, Width = 165 };
+        _colTagResRationale = new GridColumn { FieldName = nameof(TagSuggestionRow.Rationale), Caption = "Durum / Gerekçe", Visible = true, VisibleIndex = 3, Width = 175 };
+        _tagResultsView.Columns.AddRange(new[] { _colTagResTrack, _colTagResCategory, _colTagResTags, _colTagResRationale });
+        _colTagResTrack.OptionsColumn.AllowEdit = false;
+        _colTagResCategory.OptionsColumn.AllowEdit = false;
+        _colTagResRationale.OptionsColumn.AllowEdit = false;
+        _tagResultsView.SelectionChanged += (_, _) => UpdateTagResultActionState();
+        _tagResultsView.FocusedRowChanged += (_, _) => UpdateTagResultActionState();
+
+        var editActions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
+        editActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        editActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _removeSuggestion.Click += (_, _) => EditFocusedSuggestion(remove: true);
+        _clearTags.Click += (_, _) => EditFocusedSuggestion(remove: false);
+        editActions.Controls.Add(_removeSuggestion, 0, 0);
+        editActions.Controls.Add(_clearTags, 1, 0);
+        rightLayout.Controls.Add(editActions, 0, 2);
+
+        rightLayout.Controls.Add(_tagResultsGrid, 0, 1);
+
+        var rightBottomRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 4, 0, 0),
+            Margin = new Padding(0)
+        };
+        rightBottomRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        rightBottomRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180));
+
+        _tagResultStatusLabel = new LabelControl
+        {
+            Dock = DockStyle.Fill,
+            AutoSizeMode = LabelAutoSizeMode.None,
+            Text = "Soldan ses seçip öneri oluşturun.",
+            Appearance =
+            {
+                Font = new Font("Segoe UI", 8.75f),
+                TextOptions = { VAlignment = VertAlignment.Center, HotkeyPrefix = HKeyPrefix.None },
+                Options = { UseTextOptions = true }
+            }
+        };
+
+        _btnApplyTagsToTrack = new SimpleButton
+        {
+            Text = "Seçilenlere Uygula",
+            Dock = DockStyle.Fill,
+            Margin = new Padding(8, 0, 0, 0),
+            Enabled = false
+        };
+        _btnApplyTagsToTrack.Click += async (_, _) => await ApplySuggestedTagsToTrackAsync();
+
+        rightBottomRow.Controls.Add(_tagResultStatusLabel, 0, 0);
+        rightBottomRow.Controls.Add(_btnApplyTagsToTrack, 1, 0);
+        rightLayout.Controls.Add(rightBottomRow, 0, 3);
+
+        _tagResultCard.Controls.Add(rightLayout);
+        grid.Controls.Add(_tagResultCard, 1, 0);
+
+        page.Controls.Add(grid);
+    }
+
+    private void BuildVoiceGeneratorTab(XtraTabPage page)
+    {
+        page.Padding = new Padding(8);
+
+        var grid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+
+        // Left Card: Script input, voice selector, quick examples, Generate button
+        _voiceGenInputCard = new PanelControl { Dock = DockStyle.Fill, Padding = new Padding(12) };
+
+        var leftLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 6,
+            BackColor = Color.Transparent
+        };
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+
+        _voiceGenPromptLabel = CreateSectionLabel("Konuşma Metni ve Tonlama");
+        leftLayout.Controls.Add(_voiceGenPromptLabel, 0, 0);
+
+        _voiceGenPromptEdit = new MemoEdit { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 6) };
+        _voiceGenPromptEdit.Properties.NullValuePrompt = "Örn: Heyecanlı spiker gibi: Yayın başlıyor, hoş geldiniz!";
+        leftLayout.Controls.Add(_voiceGenPromptEdit, 0, 1);
+
+        var voiceRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 2, 0, 4)
+        };
+        voiceRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 86));
+        voiceRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        _voiceGenVoiceLabel = CreateMutedLabel("Ses Karakteri:");
+        _voiceGenVoiceLabel.Appearance.TextOptions.VAlignment = VertAlignment.Center;
+        _voiceGenVoiceLabel.Appearance.Options.UseTextOptions = true;
+        voiceRow.Controls.Add(_voiceGenVoiceLabel, 0, 0);
+
+        _voiceGenVoiceCombo = new ComboBoxEdit { Dock = DockStyle.Fill };
+        _voiceGenVoiceCombo.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
+        _voiceGenVoiceCombo.Properties.Items.AddRange(new object[]
+        {
+            "Puck (Enerjik)",
+            "Kore (Net)",
+            "Charon (Tok)",
+            "Fenrir (Derin)",
+            "Aoede (Sıcak)"
+        });
+        _voiceGenVoiceCombo.SelectedIndex = 0;
+        voiceRow.Controls.Add(_voiceGenVoiceCombo, 1, 0);
+        leftLayout.Controls.Add(voiceRow, 0, 2);
+
+        _voiceGenExamplesLabel = CreateMutedLabel("Hızlı Örnekler");
+        leftLayout.Controls.Add(_voiceGenExamplesLabel, 0, 3);
+
+        var chipsFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 2, 0, 0),
+            Margin = new Padding(0)
+        };
+
+        var examples = new (string Label, string Prompt)[]
+        {
+            ("Spiker Girişi", "Heyecanlı spiker gibi: Yayın başlıyor, hoş geldiniz!"),
+            ("Dramatik Ton", "Dramatik tonla: Hazır mısınız? Başlıyoruz."),
+            ("Galibiyet", "Neşeli tonla: Tebrikler, harika bir galibiyet!"),
+            ("Askeri Telsiz", "Askeri telsiz tonuyla: Anlaşıldı, göreve hazırız.")
+        };
+
+        foreach (var example in examples)
+        {
+            var promptText = example.Prompt;
+            var chip = new SimpleButton
+            {
+                Text = example.Label,
+                ToolTip = promptText,
+                AutoWidthInLayoutControl = true,
+                Width = 136,
+                Height = 28,
+                Margin = new Padding(0, 0, 6, 6)
+            };
+            chip.Click += (_, _) => _voiceGenPromptEdit.Text = promptText;
+            _voiceGenChipButtons.Add(chip);
+            chipsFlow.Controls.Add(chip);
+        }
+        leftLayout.Controls.Add(chipsFlow, 0, 4);
+
+        var actionsFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            WrapContents = false,
+            Padding = new Padding(0, 4, 0, 0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent
+        };
+
+        _btnGenerateVoiceClip = new SimpleButton
+        {
+            Text = "Ses Üret",
+            Width = 195,
+            Height = 34,
+            Margin = new Padding(0)
+        };
+        _btnGenerateVoiceClip.ImageOptions.SvgImageSize = new Size(16, 16);
+        _btnGenerateVoiceClip.Click += async (_, _) => await GenerateVoiceClipAsync();
+        actionsFlow.Controls.Add(_btnGenerateVoiceClip);
+        leftLayout.Controls.Add(actionsFlow, 0, 5);
+
+        _voiceGenInputCard.Controls.Add(leftLayout);
+        grid.Controls.Add(_voiceGenInputCard, 0, 0);
+
+        // Right Card: Generated clip title, metadata summary, Preview / Save / Save & Assign buttons
+        _voiceGenResultCard = new PanelControl { Dock = DockStyle.Fill, Padding = new Padding(12), Margin = new Padding(10, 0, 0, 0) };
+
         var rightLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -621,65 +960,89 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
             RowCount = 5,
             BackColor = Color.Transparent
         };
-        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
 
-        rightLayout.Controls.Add(CreateSectionLabel("Önerilen Kategori & Etiketler"), 0, 0);
+        _voiceGenResultHeaderLabel = CreateSectionLabel("Üretilen Ses Klibi");
+        rightLayout.Controls.Add(_voiceGenResultHeaderLabel, 0, 0);
 
-        _tagCategoryBadge = new LabelControl
+        _voiceGenTitleLabel = CreateMutedLabel("Klip Başlığı");
+        rightLayout.Controls.Add(_voiceGenTitleLabel, 0, 1);
+
+        _voiceGenTitleEdit = new TextEdit
         {
             Dock = DockStyle.Fill,
-            AutoSizeMode = LabelAutoSizeMode.None,
-            Text = "Kategori: —",
-            Appearance = { Font = new Font("Segoe UI Semibold", 11f, FontStyle.Bold) }
+            Margin = new Padding(0, 2, 0, 6),
+            Enabled = false
         };
-        rightLayout.Controls.Add(_tagCategoryBadge, 0, 1);
+        _voiceGenTitleEdit.Properties.NullValuePrompt = "Üretim sonrası başlık düzenlenebilir...";
+        rightLayout.Controls.Add(_voiceGenTitleEdit, 0, 2);
 
-        _tagPillsLabel = new LabelControl
+        _voiceGenSummaryLabel = new LabelControl
         {
             Dock = DockStyle.Fill,
             AutoSizeMode = LabelAutoSizeMode.None,
-            Text = "#etiketler burada görünecek",
-            Appearance =
-            {
-                Font = new Font("Consolas", 10f, FontStyle.Bold),
-                TextOptions = { WordWrap = WordWrap.Wrap }
-            }
-        };
-        rightLayout.Controls.Add(_tagPillsLabel, 0, 2);
-
-        _tagRationaleLabel = new LabelControl
-        {
-            Dock = DockStyle.Fill,
-            AutoSizeMode = LabelAutoSizeMode.None,
-            Text = "Bir ses seçip öneri ürettikten sonra tek tıkla SQLite veritabanına uygulayabilirsiniz.",
+            Text = "Henüz bir ses klibi üretilmedi. Soldaki alana metninizi yazıp ses karakteri seçerek üretim başlatın.",
             Appearance =
             {
                 Font = new Font("Segoe UI", 9f),
-                TextOptions = { WordWrap = WordWrap.Wrap }
+                TextOptions = { WordWrap = WordWrap.Wrap, VAlignment = VertAlignment.Top, HotkeyPrefix = HKeyPrefix.None },
+                Options = { UseTextOptions = true }
             }
         };
-        rightLayout.Controls.Add(_tagRationaleLabel, 0, 3);
+        rightLayout.Controls.Add(_voiceGenSummaryLabel, 0, 3);
 
-        _btnApplyTagsToTrack = new SimpleButton
+        var rightActions = new TableLayoutPanel
         {
-            Text = "Seçili Sese Uygula",
-            Dock = DockStyle.Right,
-            Width = 185,
-            Height = 38,
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 4, 0, 0),
+            Margin = new Padding(0)
+        };
+        rightActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28));
+        rightActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36));
+        rightActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36));
+
+        _btnPreviewVoiceClip = new SimpleButton
+        {
+            Text = "Ön Dinle",
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 6, 0),
             Enabled = false
         };
-        _btnApplyTagsToTrack.Click += async (_, _) => await ApplySuggestedTagsToTrackAsync();
+        _btnPreviewVoiceClip.ImageOptions.SvgImageSize = new Size(15, 15);
+        _btnPreviewVoiceClip.Click += async (_, _) => await PreviewGeneratedVoiceClipAsync();
 
-        var applyHolder = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent, Padding = new Padding(0, 6, 0, 0) };
-        applyHolder.Controls.Add(_btnApplyTagsToTrack);
-        rightLayout.Controls.Add(applyHolder, 0, 4);
+        _btnSaveVoiceClip = new SimpleButton
+        {
+            Text = "Kütüphaneye Kaydet",
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 6, 0),
+            Enabled = false
+        };
+        _btnSaveVoiceClip.Click += async (_, _) => await SaveGeneratedVoiceClipAsync(assignToSlot: false);
 
-        _tagResultCard.Controls.Add(rightLayout);
-        grid.Controls.Add(_tagResultCard, 1, 0);
+        _btnSaveAndAssignVoiceClip = new SimpleButton
+        {
+            Text = "Kaydet && Slota Ata",
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0),
+            Enabled = false
+        };
+        _btnSaveAndAssignVoiceClip.Click += async (_, _) => await SaveGeneratedVoiceClipAsync(assignToSlot: true);
+
+        rightActions.Controls.Add(_btnPreviewVoiceClip, 0, 0);
+        rightActions.Controls.Add(_btnSaveVoiceClip, 1, 0);
+        rightActions.Controls.Add(_btnSaveAndAssignVoiceClip, 2, 0);
+        rightLayout.Controls.Add(rightActions, 0, 4);
+
+        _voiceGenResultCard.Controls.Add(rightLayout);
+        grid.Controls.Add(_voiceGenResultCard, 1, 0);
 
         page.Controls.Add(grid);
     }
@@ -688,10 +1051,43 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
     {
         try
         {
+            var previouslySelectedIds = GetCheckedTagTrackIds();
+
             _tracks = await _trackService.GetAllAsync();
             _categories = await _categoryService.GetAllAsync();
-            _tagTrackLookup.Properties.DataSource = _tracks;
-            UpdateApiStatusPill();
+
+            var categoryById = _categories.ToDictionary(c => c.Id, c => c.Name);
+            _tagTrackRows = _tracks.Select(t => new TagTrackRow
+            {
+                Track = t,
+                CategoryName = t.Category?.Name
+                    ?? (categoryById.TryGetValue(t.CategoryId, out var catName) ? catName : "—")
+            }).ToList();
+
+            _tagTracksGrid.DataSource = _tagTrackRows;
+            _tagTracksView.RefreshData();
+
+            if (previouslySelectedIds.Count > 0)
+            {
+                _tagTracksView.BeginSelection();
+                try
+                {
+                    _tagTracksView.ClearSelection();
+                    for (var i = 0; i < _tagTracksView.DataRowCount; i++)
+                    {
+                        if (_tagTracksView.GetRow(i) is TagTrackRow row && previouslySelectedIds.Contains(row.Track.Id))
+                        {
+                            _tagTracksView.SelectRow(i);
+                        }
+                    }
+                }
+                finally
+                {
+                    _tagTracksView.EndSelection();
+                }
+            }
+
+            UpdateTagSelectionCount();
         }
         catch (Exception ex)
         {
@@ -720,7 +1116,7 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
                 suggestion = GeminiAiFallback.GenerateOfflineDemoPreset(prompt);
                 if (!forceOffline && !_aiService.IsApiKeyConfigured)
                 {
-                    _notifications.ShowInfo("Çevrimdışı Demo Modu", "Gemini API anahtarı tanımlı olmadığı için çevrimdışı demo preset üretildi.");
+                    _notifications.ShowInfo("Hızlı Önizleme", "API anahtarı bulunamadığı için yerel profil önerisi oluşturuldu.");
                 }
             }
             else
@@ -732,7 +1128,7 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         }
         catch (AiServiceUnavailableException ex)
         {
-            _notifications.ShowWarning("Gemini API Hatası", ex.Message);
+            _notifications.ShowWarning("API Hatası", ex.Message);
         }
         catch (Exception ex)
         {
@@ -776,7 +1172,7 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
             var saved = await _presetService.CreateAsync(entity);
             _audioEngine.ApplyVoicePreset(saved);
             PresetApplied?.Invoke(this, saved);
-            _notifications.ShowSuccess("Preset Uygulandı & Kaydedildi", $"'{saved.PresetName}' aktif edildi ve SQLite veritabanına kaydedildi.");
+            _notifications.ShowSuccess("Profil Uygulandı", $"'{saved.PresetName}' aktif edildi ve kaydedildi.");
         }
         catch (Exception ex)
         {
@@ -810,7 +1206,7 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
                 results = GeminiAiFallback.SearchOfflineSemantic(query, _tracks);
                 if (!forceOffline && !_aiService.IsApiKeyConfigured)
                 {
-                    _notifications.ShowInfo("Çevrimdışı Arama", "Gemini API anahtarı olmadığı için çevrimdışı anlamsal arama kullanıldı.");
+                    _notifications.ShowInfo("Çevrimdışı Arama", "API anahtarı olmadığı için çevrimdışı anlamsal arama kullanıldı.");
                 }
             }
             else
@@ -830,7 +1226,7 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         }
         catch (AiServiceUnavailableException ex)
         {
-            _notifications.ShowWarning("Gemini Arama Hatası", ex.Message);
+            _notifications.ShowWarning("Arama Hatası", ex.Message);
         }
         catch (Exception ex)
         {
@@ -850,8 +1246,8 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         if (_searchResultsView.GetFocusedRow() is not SearchResultRow row)
         {
             _selectedMatch = null;
-            _matchTitleLabel.Text = "Eşleşen ses seçilmedi";
-            _matchReasonLabel.Text = "Arama sonuçlarından bir satıra tıklayın.";
+            _matchTitleLabel.Text = StudioLocalizationManager.T("ai.search.empty_title");
+            _matchReasonLabel.Text = StudioLocalizationManager.T("ai.search.empty_reason");
             _matchConfidencePill.Text = "—";
             _btnPlayMatched.Enabled = false;
             return;
@@ -892,48 +1288,111 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
 
     private async Task SuggestTagsAsync(bool forceOffline)
     {
-        var input = _tagManualInput.Text?.Trim();
-        if (string.IsNullOrWhiteSpace(input))
+        if (_tracks.Count == 0)
         {
-            input = GetSelectedTagTrack()?.Title;
+            await RefreshDataAsync();
         }
 
-        if (string.IsNullOrWhiteSpace(input))
+        var selectedTracks = GetSelectedTagTracks();
+        if (selectedTracks.Count == 0)
         {
-            _notifications.ShowWarning("Ses Seçin", "Etiket önermek için bir ses seçin veya başlık yazın.");
+            _notifications.ShowWarning("Ses Seçin", "Etiket önermek için soldaki listeden en az bir ses seçin.");
             return;
         }
 
         var categoryNames = _categories.Select(c => c.Name).ToList();
+        var useOffline = forceOffline || !_aiService.IsApiKeyConfigured;
         IOverlaySplashScreenHandle? overlay = null;
         try
         {
             overlay = SplashScreenManager.ShowOverlayForm(this);
 
-            AiTagSuggestionDto suggestion;
-            if (forceOffline || !_aiService.IsApiKeyConfigured)
+            if (!forceOffline && !_aiService.IsApiKeyConfigured)
             {
-                await Task.Delay(150);
-                suggestion = GeminiAiFallback.SuggestOfflineTags(input, categoryNames);
+                _notifications.ShowInfo("Hızlı Öneri", "API anahtarı bulunamadığı için yerel etiket önerisi oluşturuldu.");
+            }
+
+            var results = new TagSuggestionRow[selectedTracks.Count];
+            var fallbackCount = 0;
+
+            if (useOffline)
+            {
+                await Task.Delay(120);
+                for (var i = 0; i < selectedTracks.Count; i++)
+                {
+                    var track = selectedTracks[i];
+                    var suggestion = GeminiAiFallback.SuggestOfflineTags(track.Title, categoryNames);
+                    results[i] = new TagSuggestionRow
+                    {
+                        Track = track,
+                        Suggestion = suggestion,
+                        Rationale = string.IsNullOrWhiteSpace(suggestion.Rationale)
+                            ? "Hızlı öneri hazır."
+                            : suggestion.Rationale
+                    };
+                }
             }
             else
             {
-                suggestion = await _aiService.SuggestTagsAsync(input, categoryNames);
+                using var semaphore = new SemaphoreSlim(3, 3);
+                var tasks = selectedTracks.Select(async (track, index) =>
+                {
+                    await semaphore.WaitAsync();
+                    try
+                    {
+                        var suggestion = await _aiService.SuggestTagsAsync(track.Title, categoryNames);
+                        results[index] = new TagSuggestionRow
+                        {
+                            Track = track,
+                            Suggestion = suggestion,
+                            Rationale = string.IsNullOrWhiteSpace(suggestion.Rationale)
+                                ? "Öneri hazır."
+                                : suggestion.Rationale
+                        };
+                    }
+                    catch (AiServiceUnavailableException)
+                    {
+                        Interlocked.Increment(ref fallbackCount);
+                        var fallback = GeminiAiFallback.SuggestOfflineTags(track.Title, categoryNames);
+                        results[index] = new TagSuggestionRow
+                        {
+                            Track = track,
+                            Suggestion = fallback,
+                            Rationale = "Bağlantı hatası nedeniyle hızlı öneri uygulandı."
+                        };
+                    }
+                    catch (Exception)
+                    {
+                        Interlocked.Increment(ref fallbackCount);
+                        var fallback = GeminiAiFallback.SuggestOfflineTags(track.Title, categoryNames);
+                        results[index] = new TagSuggestionRow
+                        {
+                            Track = track,
+                            Suggestion = fallback,
+                            Rationale = "Öneri alınamadığı için hızlı öneri kullanıldı."
+                        };
+                    }
+                    finally
+                    {
+                        semaphore.Release();
+                    }
+                });
+
+                await Task.WhenAll(tasks);
             }
 
-            _currentTagSuggestion = suggestion;
-            _tagCategoryBadge.Text = $"Önerilen Kategori: {suggestion.SuggestedCategory}";
-            _tagPillsLabel.Text = suggestion.Tags.Count > 0
-                ? string.Join("   ", suggestion.Tags.Select(t => t.StartsWith('#') ? t : $"#{t}"))
-                : "—";
-            _tagRationaleLabel.Text = string.IsNullOrWhiteSpace(suggestion.Rationale)
-                ? "Etiketler başarıyla oluşturuldu."
-                : suggestion.Rationale;
-            _btnApplyTagsToTrack.Enabled = GetSelectedTagTrack() is not null;
-        }
-        catch (AiServiceUnavailableException ex)
-        {
-            _notifications.ShowWarning("Gemini Etiket Hatası", ex.Message);
+            _tagSuggestionRows = new(results.ToList());
+            _tagResultsGrid.DataSource = _tagSuggestionRows;
+            _tagResultsView.RefreshData();
+            _tagResultsView.SelectAll();
+            UpdateTagResultActionState();
+
+            if (fallbackCount > 0)
+            {
+                _notifications.ShowWarning(
+                    "Kısmi Bağlantı Sorunu",
+                    $"{fallbackCount} ses için bağlantı hatası oluştu; hızlı öneri ile tamamlandı.");
+            }
         }
         catch (Exception ex)
         {
@@ -948,70 +1407,462 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         }
     }
 
+    private bool CommitTagEditor()
+    {
+        _tagResultsView.CloseEditor();
+        return _tagResultsView.UpdateCurrentRow();
+    }
+
+    private void EditFocusedSuggestion(bool remove)
+    {
+        if (!CommitTagEditor() || _tagResultsView.GetFocusedRow() is not TagSuggestionRow row) return;
+        if (remove)
+        {
+            _tagSuggestionRows.Remove(row);
+        }
+        else
+        {
+            row.FormattedTags = string.Empty;
+            _tagResultsView.RefreshRow(_tagResultsView.FocusedRowHandle);
+        }
+        UpdateTagResultActionState();
+    }
+
     private async Task ApplySuggestedTagsToTrackAsync()
     {
-        var track = GetSelectedTagTrack();
-        if (track is null || _currentTagSuggestion is null)
+        if (_tagSuggestionRows.Count == 0)
         {
-            _notifications.ShowWarning("Ses Seçin", "Öneriyi kaydetmek için soldan bir kütüphane sesi seçin.");
+            _notifications.ShowWarning("Öneri Yok", "Uygulamak için önce etiket önerisi oluşturun.");
             return;
         }
 
+        if (!CommitTagEditor()) return;
+        var rowsToApply = GetCheckedTagSuggestionRows();
+        if (rowsToApply.Count == 0)
+        {
+            _notifications.ShowWarning("Öneri Seçin", "Uygulamak için en az bir öneri seçin.");
+            return;
+        }
+
+        IOverlaySplashScreenHandle? overlay = null;
         try
         {
-            var matchedCategory = _categories.FirstOrDefault(c =>
-                c.Name.Equals(_currentTagSuggestion.SuggestedCategory, StringComparison.OrdinalIgnoreCase) ||
-                c.Name.Contains(_currentTagSuggestion.SuggestedCategory, StringComparison.OrdinalIgnoreCase));
+            overlay = SplashScreenManager.ShowOverlayForm(this);
 
-            var updated = new AudioTrack
+            var appliedCount = 0;
+            AudioTrack? lastUpdated = null;
+
+            foreach (var row in rowsToApply)
             {
-                Id = track.Id,
-                CreatedAt = track.CreatedAt,
-                Title = track.Title,
-                FilePath = track.FilePath,
-                DurationSeconds = track.DurationSeconds,
-                FileSizeKb = track.FileSizeKb,
-                Format = track.Format,
-                CategoryId = matchedCategory?.Id ?? track.CategoryId,
-                Tags = _currentTagSuggestion.FormattedTags,
-                PlayCount = track.PlayCount,
-                DefaultVolume = track.DefaultVolume
-            };
+                var track = _tracks.FirstOrDefault(t => t.Id == row.Track.Id) ?? row.Track;
+                var suggestion = row.Suggestion;
+                if (suggestion is null)
+                {
+                    continue;
+                }
 
-            await _trackService.UpdateAsync(updated);
-            await RefreshDataAsync();
-            _notifications.ShowSuccess("Etiketler Uygulandı", $"'{track.Title}' güncellendi.");
+                var matchedCategory = _categories.FirstOrDefault(c =>
+                    c.Name.Equals(suggestion.SuggestedCategory, StringComparison.OrdinalIgnoreCase) ||
+                    c.Name.Contains(suggestion.SuggestedCategory, StringComparison.OrdinalIgnoreCase));
+
+                var updated = new AudioTrack
+                {
+                    Id = track.Id,
+                    CreatedAt = track.CreatedAt,
+                    Title = track.Title,
+                    FilePath = track.FilePath,
+                    DurationSeconds = track.DurationSeconds,
+                    FileSizeKb = track.FileSizeKb,
+                    Format = track.Format,
+                    CategoryId = matchedCategory?.Id ?? track.CategoryId,
+                    Tags = suggestion.FormattedTags,
+                    PlayCount = track.PlayCount,
+                    DefaultVolume = track.DefaultVolume
+                };
+
+                await _trackService.UpdateAsync(updated);
+                row.Rationale = "Uygulandı";
+                lastUpdated = updated;
+                appliedCount++;
+            }
+
+            if (appliedCount > 0)
+            {
+                await RefreshDataAsync();
+                _tagResultsView.RefreshData();
+                _tagResultStatusLabel.Text = $"{appliedCount} ses güncellendi.";
+
+                if (lastUpdated is not null)
+                {
+                    TrackGenerated?.Invoke(this, lastUpdated);
+                }
+
+                _notifications.ShowSuccess(
+                    "Etiketler Uygulandı",
+                    $"{appliedCount} sesin kategori ve etiketleri güncellendi.");
+            }
         }
         catch (Exception ex)
         {
             _notifications.ShowError("Güncelleme Hatası", ex.Message);
         }
+        finally
+        {
+            if (overlay is not null)
+            {
+                SplashScreenManager.CloseOverlayForm(overlay);
+            }
+        }
     }
 
-    private AudioTrack? GetSelectedTagTrack()
+    private HashSet<int> GetCheckedTagTrackIds()
     {
-        return _tagTrackLookup.EditValue is int id
-            ? _tracks.FirstOrDefault(t => t.Id == id)
-            : null;
+        var ids = new HashSet<int>();
+        if (_tagTracksView is null)
+        {
+            return ids;
+        }
+
+        foreach (var handle in _tagTracksView.GetSelectedRows())
+        {
+            if (handle >= 0 && _tagTracksView.GetRow(handle) is TagTrackRow row)
+            {
+                ids.Add(row.Track.Id);
+            }
+        }
+
+        return ids;
     }
 
-    private void UpdateApiStatusPill()
+    private List<AudioTrack> GetSelectedTagTracks()
     {
-        var configured = _aiService.IsApiKeyConfigured;
-        _apiStatusPill.Text = configured
-            ? "●  Gemini API Bağlı"
-            : "●  API Anahtarı Yok — Çevrimdışı Demo Destekli";
+        var tracks = new List<AudioTrack>();
+        if (_tagTracksView is null)
+        {
+            return tracks;
+        }
 
-        var tone = configured ? _palette.Accent : _palette.Amber;
-        var pillBg = StudioPaletteTokens.Blend(tone, _palette.Surface2, 0.22);
-        var pillFg = StudioPaletteTokens.EnsureReadableAccent(tone, _palette.Surface2, 4.0);
-        var pillBorder = StudioPaletteTokens.Blend(tone, _palette.Border, 0.35);
-        StudioThemeManager.StylePillLabel(
-            _apiStatusPill,
-            pillBg,
-            pillFg,
-            pillBorder,
-            StudioShapeTokens.PillCornerRadiusPx);
+        foreach (var handle in _tagTracksView.GetSelectedRows())
+        {
+            if (handle >= 0 && _tagTracksView.GetRow(handle) is TagTrackRow row)
+            {
+                tracks.Add(row.Track);
+            }
+        }
+
+        if (tracks.Count == 0 && _tagTracksView.GetFocusedRow() is TagTrackRow focusedRow)
+        {
+            tracks.Add(focusedRow.Track);
+        }
+
+        return tracks;
+    }
+
+    private List<TagSuggestionRow> GetCheckedTagSuggestionRows()
+    {
+        var rows = new List<TagSuggestionRow>();
+        if (_tagResultsView is null)
+        {
+            return rows;
+        }
+
+        foreach (var handle in _tagResultsView.GetSelectedRows())
+        {
+            if (handle >= 0 && _tagResultsView.GetRow(handle) is TagSuggestionRow row && row.Suggestion is not null)
+            {
+                rows.Add(row);
+            }
+        }
+
+        return rows;
+    }
+
+    private void UpdateTagSelectionCount()
+    {
+        if (_tagTracksView is null || _tagSelectionCountLabel is null)
+        {
+            return;
+        }
+
+        var checkedCount = _tagTracksView.GetSelectedRows().Count(h => h >= 0);
+        if (checkedCount > 0)
+        {
+            _tagSelectionCountLabel.Text = $"{checkedCount} ses seçili";
+        }
+        else if (_tagTracksView.GetFocusedRow() is TagTrackRow)
+        {
+            _tagSelectionCountLabel.Text = "1 ses odaklı";
+        }
+        else
+        {
+            _tagSelectionCountLabel.Text = "0 ses seçili";
+        }
+    }
+
+    private void UpdateTagResultActionState()
+    {
+        if (_tagResultsView is null || _btnApplyTagsToTrack is null || _tagResultStatusLabel is null)
+        {
+            return;
+        }
+
+        _removeSuggestion.Enabled = _clearTags.Enabled = _tagResultsView.IsDataRow(_tagResultsView.FocusedRowHandle);
+        var total = _tagSuggestionRows.Count;
+        var checkedCount = _tagResultsView.GetSelectedRows().Count(h => h >= 0);
+
+        if (total == 0)
+        {
+            _tagResultStatusLabel.Text = "Soldan ses seçip öneri oluşturun.";
+            _btnApplyTagsToTrack.Text = "Seçilenlere Uygula";
+            _btnApplyTagsToTrack.Enabled = false;
+            return;
+        }
+
+        _tagResultStatusLabel.Text = $"{total} ses için öneri hazır";
+        _btnApplyTagsToTrack.Enabled = checkedCount > 0;
+        _btnApplyTagsToTrack.Text = checkedCount == total
+            ? "Tümünü Uygula"
+            : $"Seçilenlere Uygula ({checkedCount})";
+    }
+
+    private string GetSelectedVoiceName()
+    {
+        var selected = _voiceGenVoiceCombo.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(selected))
+        {
+            return "Puck";
+        }
+
+        var spaceIdx = selected.IndexOf(' ');
+        return spaceIdx > 0 ? selected[..spaceIdx].Trim() : selected;
+    }
+
+    private async Task GenerateVoiceClipAsync()
+    {
+        var prompt = _voiceGenPromptEdit.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(prompt))
+        {
+            _notifications.ShowWarning("Metin Gerekli", "Lütfen seslendirilmesini istediğiniz metni yazın.");
+            return;
+        }
+
+        if (!_aiService.IsApiKeyConfigured)
+        {
+            _notifications.ShowWarning(
+                "API Anahtarı Gerekli",
+                "Ses üretimi için geçerli bir API anahtarı yapılandırılmalıdır.");
+            return;
+        }
+
+        var voiceName = GetSelectedVoiceName();
+        var outputDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MicBridgeStudio",
+            "Generated");
+
+        IOverlaySplashScreenHandle? overlay = null;
+        try
+        {
+            overlay = SplashScreenManager.ShowOverlayForm(this);
+            var generated = await _aiService.GenerateVoiceClipAsync(prompt, voiceName, outputDir);
+
+            _currentVoiceClip = generated;
+            _savedVoiceTrack = null;
+            _voiceGenTitleEdit.Text = generated.Title;
+            _voiceGenTitleEdit.Enabled = true;
+            _voiceGenSummaryLabel.Text =
+                $"Süre: {generated.DurationSeconds:0.0} sn   ·   Boyut: {generated.FileSizeKb:0.0} KB\n" +
+                $"Ses Karakteri: {generated.VoiceName}\n\n" +
+                "Klibi ön dinleyebilir, kütüphaneye kaydedebilir veya doğrudan bir Soundboard slotuna atayabilirsiniz.";
+
+            _btnPreviewVoiceClip.Enabled = true;
+            _btnSaveVoiceClip.Enabled = true;
+            _btnSaveAndAssignVoiceClip.Enabled = true;
+
+            _notifications.ShowSuccess("Ses Klibi Hazır", $"'{generated.Title}' başarıyla üretildi.");
+        }
+        catch (AiServiceUnavailableException ex)
+        {
+            _notifications.ShowWarning("Ses Üretim Hatası", ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _notifications.ShowError("Ses Üretilemedi", ex.Message);
+        }
+        finally
+        {
+            if (overlay is not null)
+            {
+                SplashScreenManager.CloseOverlayForm(overlay);
+            }
+        }
+    }
+
+    private async Task PreviewGeneratedVoiceClipAsync()
+    {
+        if (_currentVoiceClip is null || !File.Exists(_currentVoiceClip.FilePath))
+        {
+            _notifications.ShowWarning("Dosya Bulunamadı", "Ön dinleme için önce bir ses klibi üretin.");
+            return;
+        }
+
+        try
+        {
+            await _audioEngine.PreviewFileAsync(_currentVoiceClip.FilePath, 1.0f);
+        }
+        catch (Exception ex)
+        {
+            _notifications.ShowWarning("Ön Dinleme Hatası", ex.Message);
+        }
+    }
+
+    private async Task SaveGeneratedVoiceClipAsync(bool assignToSlot)
+    {
+        if (_currentVoiceClip is null || !File.Exists(_currentVoiceClip.FilePath))
+        {
+            _notifications.ShowWarning("Klip Bulunamadı", "Kaydetmek için önce bir ses klibi üretin.");
+            return;
+        }
+
+        try
+        {
+            if (_savedVoiceTrack is null)
+            {
+                if (_categories.Count == 0)
+                {
+                    await RefreshDataAsync();
+                }
+
+                var title = _voiceGenTitleEdit.Text?.Trim();
+                if (string.IsNullOrWhiteSpace(title))
+                {
+                    title = _currentVoiceClip.Title;
+                }
+
+                var defaultCategory = _categories.FirstOrDefault(c =>
+                        c.Name.Contains("Efekt", StringComparison.OrdinalIgnoreCase) ||
+                        c.Name.Contains("Ses", StringComparison.OrdinalIgnoreCase))
+                    ?? _categories.FirstOrDefault();
+
+                var newTrack = new AudioTrack
+                {
+                    Title = title,
+                    FilePath = _currentVoiceClip.FilePath,
+                    DurationSeconds = _currentVoiceClip.DurationSeconds,
+                    FileSizeKb = _currentVoiceClip.FileSizeKb,
+                    Format = "WAV",
+                    CategoryId = defaultCategory?.Id ?? 1,
+                    Tags = "ai, tts, seslendirme",
+                    DefaultVolume = 1.0f
+                };
+
+                _savedVoiceTrack = await _trackService.CreateAsync(newTrack, validateFileExists: true);
+                await RefreshDataAsync();
+                TrackGenerated?.Invoke(this, _savedVoiceTrack);
+
+                if (!assignToSlot)
+                {
+                    _notifications.ShowSuccess("Kütüphaneye Kaydedildi", $"'{_savedVoiceTrack.Title}' ses kütüphanesine eklendi.");
+                }
+            }
+            else if (!assignToSlot)
+            {
+                _notifications.ShowInfo("Zaten Kaydedildi", $"'{_savedVoiceTrack.Title}' zaten kütüphanede mevcut.");
+            }
+
+            if (assignToSlot && _savedVoiceTrack is not null)
+            {
+                TrackAssignRequested?.Invoke(this, _savedVoiceTrack);
+            }
+        }
+        catch (Exception ex)
+        {
+            _notifications.ShowError("Kaydetme Hatası", ex.Message);
+        }
+    }
+
+
+    public void ApplyLanguage()
+    {
+        _headerTitle.Text = StudioLocalizationManager.T("ai.title");
+
+        _tabPreset.Text = StudioLocalizationManager.TM("ai.tab.preset");
+        _tabSearch.Text = StudioLocalizationManager.TM("ai.tab.search");
+        _tabTags.Text = StudioLocalizationManager.TM("ai.tab.tags");
+
+        // Tab 1: Preset Generator
+        _presetPromptLabel.Text = StudioLocalizationManager.T("ai.preset.prompt_label");
+        _presetPromptEdit.Properties.NullValuePrompt = StudioLocalizationManager.T("ai.preset.prompt_placeholder");
+        _presetExamplesLabel.Text = StudioLocalizationManager.T("ai.preset.examples_label");
+        foreach (var chip in _chipButtons)
+        {
+            if (chip.Tag is string key)
+            {
+                var text = StudioLocalizationManager.T(key);
+                chip.Text = StudioLocalizationManager.EscapeMnemonic(text);
+                chip.Width = Math.Max(140, TextRenderer.MeasureText(text, chip.Appearance.Font).Width + 28);
+            }
+        }
+
+        _btnGeneratePreset.Text = StudioLocalizationManager.TM("ai.preset.btn_generate");
+        _btnOfflinePreset.Text = StudioLocalizationManager.TM("ai.preset.btn_offline");
+        _btnApplySavePreset.Text = StudioLocalizationManager.TM("ai.preset.btn_apply_save");
+
+        if (_currentPresetSuggestion is null)
+        {
+            _presetNameLabel.Text = StudioLocalizationManager.T("ai.preset.empty_name");
+            _presetDescLabel.Text = StudioLocalizationManager.T("ai.preset.empty_desc");
+        }
+
+        var metricKeys = new[]
+        {
+            "ai.metric.pitch",
+            "ai.metric.gate",
+            "ai.metric.eq_low",
+            "ai.metric.eq_mid",
+            "ai.metric.eq_high",
+            "ai.metric.limiter"
+        };
+        for (var i = 0; i < Math.Min(_dspRows.Count, metricKeys.Length); i++)
+        {
+            _dspRows[i].SetLabel(StudioLocalizationManager.T(metricKeys[i]));
+        }
+
+        // Tab 2: Semantic Search
+        _searchPromptLabel.Text = StudioLocalizationManager.T("ai.search.prompt_label");
+        _searchPromptEdit.Properties.NullValuePrompt = StudioLocalizationManager.T("ai.search.prompt_placeholder");
+        _btnSemanticSearch.Text = StudioLocalizationManager.TM("ai.search.btn_search");
+        _btnOfflineSearch.Text = StudioLocalizationManager.TM("ai.search.btn_offline");
+        _colSearchConfidence.Caption = StudioLocalizationManager.T("ai.search.col_confidence");
+        _colSearchTrack.Caption = StudioLocalizationManager.T("ai.search.col_track");
+        _colSearchReason.Caption = StudioLocalizationManager.T("ai.search.col_reason");
+        _colSearchSlot.Caption = StudioLocalizationManager.T("ai.search.col_slot");
+        _btnPlayMatched.Text = StudioLocalizationManager.TM("ai.search.btn_play");
+        if (_selectedMatch is null)
+        {
+            _matchTitleLabel.Text = StudioLocalizationManager.T("ai.search.empty_title");
+            _matchReasonLabel.Text = StudioLocalizationManager.T("ai.search.empty_reason");
+        }
+
+        // Tab 3: Batch Auto Tags
+        _tagSelectLabel.Text = "Kütüphaneden Ses Seçin (1 veya daha fazla)";
+        _btnTagSelectAll.Text = "Tümünü Seç";
+        _btnTagClearSelection.Text = "Temizle";
+        _colTagTitle.Caption = "Başlık";
+        _colTagCategory.Caption = "Kategori";
+        _colTagExisting.Caption = "Mevcut Etiketler";
+        _btnSuggestTags.Text = StudioLocalizationManager.TM("ai.tags.btn_suggest");
+        _btnGenerateVoiceClip.Text = StudioLocalizationManager.TM("ai.voice.generate");
+        _removeSuggestion.Text = StudioLocalizationManager.TM("ai.tags.remove_row");
+        _clearTags.Text = StudioLocalizationManager.TM("ai.tags.clear");
+        _btnOfflineTags.Text = "Hızlı Öner";
+        _tagResultHeaderLabel.Text = "Önerilen Kategori ve Etiketler";
+        _colTagResTrack.Caption = "Ses";
+        _colTagResCategory.Caption = "Önerilen Kategori";
+        _colTagResTags.Caption = "Önerilen Etiketler";
+        _colTagResRationale.Caption = "Durum / Gerekçe";
+        UpdateTagSelectionCount();
+        UpdateTagResultActionState();
     }
 
     public void ApplyTheme(StudioPalette palette)
@@ -1024,7 +1875,6 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         StudioThemeManager.StylePanelCard(_headerPanel, _palette);
         _headerTitle.Appearance.ForeColor = _palette.Text;
         _headerTitle.Appearance.Options.UseForeColor = true;
-        UpdateApiStatusPill();
 
         StudioThemeManager.StyleTabControl(_tabControl, _palette);
 
@@ -1034,14 +1884,18 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         StudioThemeManager.StylePanelCard(_searchMatchCard, _palette);
         StudioThemeManager.StylePanelCard(_tagInputCard, _palette);
         StudioThemeManager.StylePanelCard(_tagResultCard, _palette);
+        StudioThemeManager.StylePanelCard(_voiceGenInputCard, _palette);
+        StudioThemeManager.StylePanelCard(_voiceGenResultCard, _palette);
 
         StudioThemeManager.StyleEditor(_presetPromptEdit, _palette);
         StudioThemeManager.StyleEditor(_searchPromptEdit, _palette);
-        StudioThemeManager.StyleEditor(_tagTrackLookup, _palette);
-        StudioThemeManager.StyleEditor(_tagManualInput, _palette);
+        StudioThemeManager.StyleEditor(_voiceGenPromptEdit, _palette);
+        StudioThemeManager.StyleEditor(_voiceGenVoiceCombo, _palette);
+        StudioThemeManager.StyleEditor(_voiceGenTitleEdit, _palette);
 
         StudioThemeManager.StyleGridView(_searchResultsView, _palette);
-        StudioThemeManager.StyleGridView(_tagTrackLookup.Properties.View, _palette);
+        StudioThemeManager.StyleGridView(_tagTracksView, _palette);
+        StudioThemeManager.StyleGridView(_tagResultsView, _palette);
 
         StudioThemeManager.StyleButton(_btnGeneratePreset, _palette, isPrimary: true);
         StudioThemeManager.StyleButton(_btnOfflinePreset, _palette);
@@ -1049,9 +1903,17 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         StudioThemeManager.StyleButton(_btnSemanticSearch, _palette, isPrimary: true);
         StudioThemeManager.StyleButton(_btnOfflineSearch, _palette);
         StudioThemeManager.StyleButton(_btnPlayMatched, _palette, isPrimary: true);
+        StudioThemeManager.StyleButton(_removeSuggestion, _palette);
+        StudioThemeManager.StyleButton(_clearTags, _palette);
+        StudioThemeManager.StyleButton(_btnTagSelectAll, _palette);
+        StudioThemeManager.StyleButton(_btnTagClearSelection, _palette);
         StudioThemeManager.StyleButton(_btnSuggestTags, _palette, isPrimary: true);
         StudioThemeManager.StyleButton(_btnOfflineTags, _palette);
         StudioThemeManager.StyleButton(_btnApplyTagsToTrack, _palette, isPrimary: true);
+        StudioThemeManager.StyleButton(_btnGenerateVoiceClip, _palette, isPrimary: true);
+        StudioThemeManager.StyleButton(_btnPreviewVoiceClip, _palette);
+        StudioThemeManager.StyleButton(_btnSaveVoiceClip, _palette);
+        StudioThemeManager.StyleButton(_btnSaveAndAssignVoiceClip, _palette, isPrimary: true);
 
         var primaryIconColor = StudioPaletteTokens.RelativeLuminance(_palette.Accent) > 0.55
             ? Color.FromArgb(16, 16, 20)
@@ -1060,8 +1922,15 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         _btnSemanticSearch.ImageOptions.SvgImage = StudioSvgIcons.Get("search", primaryIconColor);
         _btnPlayMatched.ImageOptions.SvgImage = StudioSvgIcons.Get("play", primaryIconColor);
         _btnSuggestTags.ImageOptions.SvgImage = StudioSvgIcons.Get("ai", primaryIconColor);
+        _btnGenerateVoiceClip.ImageOptions.SvgImage = StudioSvgIcons.Get("sparkle", primaryIconColor);
+        _btnPreviewVoiceClip.ImageOptions.SvgImage = StudioSvgIcons.Get("play", _palette.Text);
 
         foreach (var chip in _chipButtons)
+        {
+            StudioThemeManager.StyleButton(chip, _palette);
+        }
+
+        foreach (var chip in _voiceGenChipButtons)
         {
             StudioThemeManager.StyleButton(chip, _palette);
         }
@@ -1078,12 +1947,27 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         _matchConfidencePill.Appearance.ForeColor = _palette.Accent;
         _matchConfidencePill.Appearance.Options.UseForeColor = true;
 
-        _tagCategoryBadge.Appearance.ForeColor = _palette.Accent;
-        _tagCategoryBadge.Appearance.Options.UseForeColor = true;
-        _tagPillsLabel.Appearance.ForeColor = _palette.Text;
-        _tagPillsLabel.Appearance.Options.UseForeColor = true;
-        _tagRationaleLabel.Appearance.ForeColor = _palette.Secondary;
-        _tagRationaleLabel.Appearance.Options.UseForeColor = true;
+        _tagSelectLabel.Appearance.ForeColor = _palette.Text;
+        _tagSelectLabel.Appearance.Options.UseForeColor = true;
+        _tagSelectionCountLabel.Appearance.ForeColor = _palette.Accent;
+        _tagSelectionCountLabel.Appearance.Options.UseForeColor = true;
+        _tagResultHeaderLabel.Appearance.ForeColor = _palette.Text;
+        _tagResultHeaderLabel.Appearance.Options.UseForeColor = true;
+        _tagResultStatusLabel.Appearance.ForeColor = _palette.Secondary;
+        _tagResultStatusLabel.Appearance.Options.UseForeColor = true;
+
+        _voiceGenPromptLabel.Appearance.ForeColor = _palette.Text;
+        _voiceGenPromptLabel.Appearance.Options.UseForeColor = true;
+        _voiceGenVoiceLabel.Appearance.ForeColor = _palette.Secondary;
+        _voiceGenVoiceLabel.Appearance.Options.UseForeColor = true;
+        _voiceGenExamplesLabel.Appearance.ForeColor = _palette.Secondary;
+        _voiceGenExamplesLabel.Appearance.Options.UseForeColor = true;
+        _voiceGenResultHeaderLabel.Appearance.ForeColor = _palette.Text;
+        _voiceGenResultHeaderLabel.Appearance.Options.UseForeColor = true;
+        _voiceGenTitleLabel.Appearance.ForeColor = _palette.Secondary;
+        _voiceGenTitleLabel.Appearance.Options.UseForeColor = true;
+        _voiceGenSummaryLabel.Appearance.ForeColor = _palette.Secondary;
+        _voiceGenSummaryLabel.Appearance.Options.UseForeColor = true;
 
         foreach (var row in _dspRows)
         {
@@ -1137,6 +2021,11 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
             _unit = unit;
         }
 
+        public void SetLabel(string text)
+        {
+            _label.Text = text;
+        }
+
         public void SetValue(float value)
         {
             var clamped = Math.Clamp(value, _min, _max);
@@ -1172,5 +2061,32 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware
         public string SlotText => Dto.AssignedSlotNumber.HasValue ? $"Slot #{Dto.AssignedSlotNumber}" : "—";
 
         public static SearchResultRow FromDto(AiSearchResultDto dto) => new() { Dto = dto };
+    }
+
+    private sealed class TagTrackRow
+    {
+        public AudioTrack Track { get; init; } = null!;
+        public string Title => Track.Title;
+        public string CategoryName { get; init; } = "—";
+        public string Tags => string.IsNullOrWhiteSpace(Track.Tags) ? "—" : Track.Tags;
+    }
+
+    private sealed class TagSuggestionRow
+    {
+        public AudioTrack Track { get; init; } = null!;
+        public AiTagSuggestionDto? Suggestion { get; set; }
+        public string TrackTitle => Track.Title;
+        public string SuggestedCategory => Suggestion?.SuggestedCategory ?? "—";
+        public string FormattedTags
+        {
+            get => Suggestion?.FormattedTags ?? string.Empty;
+            set
+            {
+                if (Suggestion is null) return;
+                var tags = (value ?? string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                Suggestion = Suggestion with { Tags = tags };
+            }
+        }
+        public string Rationale { get; set; } = string.Empty;
     }
 }

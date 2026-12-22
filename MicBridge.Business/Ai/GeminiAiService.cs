@@ -1,5 +1,7 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
@@ -13,6 +15,7 @@ using MicBridge.Core.Entities;
 using MicBridge.Core.Exceptions;
 using MicBridge.Core.Interfaces;
 using Microsoft.Extensions.Configuration;
+using NAudio.Wave;
 
 namespace MicBridge.Business.AI;
 
@@ -23,9 +26,19 @@ namespace MicBridge.Business.AI;
 /// </summary>
 public sealed class GeminiAiService : IAiAssistantService
 {
-    private const string DefaultModel = "gemini-4-hydrogen";
+    private const string DefaultModel = "gemini-4-helium";
     private const string DefaultThinkingLevel = "LOW";
     private const string DefaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta/models";
+    private static readonly string[] FallbackModels = { "gemini-4-hydrogen" };
+    private static readonly string[] TtsModels =
+    {
+        "gemini-3.8-flash-tts",
+        "gemini-3.8-flash-lite-tts"
+    };
+
+    private static readonly Regex SampleRateRegex = new(
+        @"rate=(\d+)",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -84,7 +97,7 @@ public sealed class GeminiAiService : IAiAssistantService
             : Truncate(payload.PresetName.Trim(), 80);
 
         var description = string.IsNullOrWhiteSpace(payload.Description)
-            ? $"Gemini AI tarafından oluşturuldu: {Truncate(userPrompt.Trim(), 200)}"
+            ? $"Yapay zeka tarafından oluşturuldu: {Truncate(userPrompt.Trim(), 200)}"
             : Truncate(payload.Description.Trim(), 500);
 
         return new AiPresetSuggestionDto
@@ -220,13 +233,160 @@ public sealed class GeminiAiService : IAiAssistantService
             .ToList();
     }
 
+    public async Task<AiAudioGenerationDto> GenerateVoiceClipAsync(
+        string textPrompt,
+        string voiceName,
+        string outputDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(textPrompt))
+        {
+            throw new EntityValidationException(
+                nameof(AudioTrack),
+                nameof(textPrompt),
+                "Ses üretmek için konuşma metni veya yönlendirme girmelisiniz.");
+        }
+
+        var apiKey = ResolveApiKey();
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            throw new AiServiceUnavailableException(
+                "Yapay zeka API anahtarı yapılandırılmamış.");
+        }
+
+        var normalizedPrompt = textPrompt.Trim();
+        var normalizedVoice = string.IsNullOrWhiteSpace(voiceName) ? "Puck" : voiceName.Trim();
+        var targetDirectory = string.IsNullOrWhiteSpace(outputDirectory)
+            ? Path.GetTempPath()
+            : outputDirectory.Trim();
+
+        var baseUrl = _configuration["Gemini:BaseUrl"];
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            baseUrl = DefaultBaseUrl;
+        }
+
+        int? lastStatusCode = null;
+        Exception? lastNetworkException = null;
+
+        foreach (var ttsModel in TtsModels)
+        {
+            var endpoint = $"{baseUrl.TrimEnd('/')}/{ttsModel}:generateContent?key={Uri.EscapeDataString(apiKey)}";
+
+            var requestBody = new
+            {
+                contents = new[]
+                {
+                    new
+                    {
+                        parts = new[]
+                        {
+                            new { text = normalizedPrompt }
+                        }
+                    }
+                },
+                generationConfig = new
+                {
+                    responseModalities = new[] { "AUDIO" },
+                    speechConfig = new
+                    {
+                        voiceConfig = new
+                        {
+                            prebuiltVoiceConfig = new
+                            {
+                                voiceName = normalizedVoice
+                            }
+                        }
+                    }
+                }
+            };
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json")
+            };
+
+            HttpResponseMessage response;
+            try
+            {
+                response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                lastNetworkException = ex;
+                continue;
+            }
+
+            using (response)
+            {
+                var rawBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode)
+                {
+                    var (rawAudioBytes, mimeType) = ExtractInlineAudioFromGeminiEnvelope(rawBody);
+                    var wavBytes = EnsureWavBytes(rawAudioBytes, mimeType);
+
+                    Directory.CreateDirectory(targetDirectory);
+                    var baseFileName = $"ai_voice_{DateTime.UtcNow:yyyyMMdd_HHmmss}";
+                    var filePath = Path.Combine(targetDirectory, $"{baseFileName}.wav");
+                    if (File.Exists(filePath))
+                    {
+                        filePath = Path.Combine(targetDirectory, $"{baseFileName}_{Guid.NewGuid().ToString("N")[..4]}.wav");
+                    }
+
+                    await File.WriteAllBytesAsync(filePath, wavBytes, cancellationToken).ConfigureAwait(false);
+
+                    var sampleRate = ParseSampleRate(mimeType);
+                    var durationSeconds = ComputeWavDurationSeconds(filePath, wavBytes.Length, sampleRate);
+                    var fileSizeKb = Math.Round(wavBytes.Length / 1024.0, 1);
+
+                    return new AiAudioGenerationDto
+                    {
+                        Title = BuildShortTitle(normalizedPrompt),
+                        Prompt = normalizedPrompt,
+                        VoiceName = normalizedVoice,
+                        FilePath = filePath,
+                        DurationSeconds = durationSeconds,
+                        FileSizeKb = fileSizeKb,
+                        ModelUsed = ttsModel
+                    };
+                }
+
+                var statusCode = (int)response.StatusCode;
+                lastStatusCode = statusCode;
+                if (IsRetryableModelFailure(statusCode))
+                {
+                    continue;
+                }
+
+                throw new AiServiceUnavailableException(
+                    $"TTS API hatası (HTTP {statusCode}). API anahtarınızı ve kota durumunuzu kontrol edin.",
+                    statusCode);
+            }
+        }
+
+        if (lastStatusCode.HasValue)
+        {
+            throw new AiServiceUnavailableException(
+                $"TTS API hatası (HTTP {lastStatusCode.Value}). API anahtarınızı ve kota durumunuzu kontrol edin.",
+                lastStatusCode.Value);
+        }
+
+        throw new AiServiceUnavailableException(
+            "TTS sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edin.",
+            lastNetworkException!);
+    }
+
     private async Task<string> SendGeminiPromptAsync(string prompt, CancellationToken cancellationToken)
     {
         var apiKey = ResolveApiKey();
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             throw new AiServiceUnavailableException(
-                "Google Gemini API anahtarı yapılandırılmamış. Lütfen appsettings.local.json dosyasına 'Gemini:ApiKey' ekleyin veya GEMINI_API_KEY ortam değişkenini tanımlayın.");
+                "Yapay zeka API anahtarı yapılandırılmamış.");
         }
 
         var model = _configuration["Gemini:Model"];
@@ -251,79 +411,128 @@ public sealed class GeminiAiService : IAiAssistantService
             thinkingLevel = thinkingLevel.Trim().ToUpperInvariant();
         }
 
-        var endpoint = $"{baseUrl.TrimEnd('/')}/{model.Trim()}:generateContent?key={Uri.EscapeDataString(apiKey)}";
+        var candidateModels = BuildCandidateModels(model.Trim());
+        int? lastStatusCode = null;
+        Exception? lastNetworkException = null;
 
-        var generationConfig = new Dictionary<string, object>
+        foreach (var candidateModel in candidateModels)
         {
-            ["responseMimeType"] = "application/json",
-            ["temperature"] = 0.35
-        };
+            var endpoint = $"{baseUrl.TrimEnd('/')}/{candidateModel}:generateContent?key={Uri.EscapeDataString(apiKey)}";
 
-        if (!string.Equals(thinkingLevel, "NONE", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(thinkingLevel, "OFF", StringComparison.OrdinalIgnoreCase))
-        {
-            generationConfig["thinkingConfig"] = new
+            var generationConfig = new Dictionary<string, object>
             {
-                thinkingLevel
+                ["responseMimeType"] = "application/json",
+                ["temperature"] = 0.35
             };
-        }
 
-        var requestBody = new
-        {
-            contents = new[]
+            if (SupportsThinkingLevel(candidateModel) &&
+                !string.Equals(thinkingLevel, "NONE", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(thinkingLevel, "OFF", StringComparison.OrdinalIgnoreCase))
             {
-                new
+                generationConfig["thinkingConfig"] = new
                 {
-                    parts = new[]
-                    {
-                        new { text = prompt }
-                    }
-                }
-            },
-            generationConfig
-        };
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
-        {
-            Content = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json")
-        };
-
-        HttpResponseMessage response;
-        try
-        {
-            response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            throw new AiServiceUnavailableException(
-                "Google Gemini API sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edin veya Çevrimdışı Demo Önizleme modunu kullanın.",
-                ex);
-        }
-
-        using (response)
-        {
-            var rawBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                var statusCode = (int)response.StatusCode;
-                throw new AiServiceUnavailableException(
-                    $"Google Gemini API hatası (HTTP {statusCode}). API anahtarınızı ve kota durumunuzu kontrol edin.",
-                    statusCode);
+                    thinkingLevel
+                };
             }
 
-            return ExtractModelTextFromGeminiEnvelope(rawBody);
+            var requestBody = new
+            {
+                contents = new[]
+                {
+                    new
+                    {
+                        parts = new[]
+                        {
+                            new { text = prompt }
+                        }
+                    }
+                },
+                generationConfig
+            };
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json")
+            };
+
+            HttpResponseMessage response;
+            try
+            {
+                response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                lastNetworkException = ex;
+                continue;
+            }
+
+            using (response)
+            {
+                var rawBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode)
+                {
+                    return ExtractModelTextFromGeminiEnvelope(rawBody);
+                }
+
+                var statusCode = (int)response.StatusCode;
+                lastStatusCode = statusCode;
+                if (IsRetryableModelFailure(statusCode))
+                {
+                    continue;
+                }
+
+                throw new AiServiceUnavailableException(
+                    $"API hatası (HTTP {statusCode}). API anahtarınızı ve kota durumunuzu kontrol edin.",
+                    statusCode);
+            }
         }
+
+        if (lastStatusCode.HasValue)
+        {
+            throw new AiServiceUnavailableException(
+                $"API hatası (HTTP {lastStatusCode.Value}). API anahtarınızı ve kota durumunuzu kontrol edin.",
+                lastStatusCode.Value);
+        }
+
+        throw new AiServiceUnavailableException(
+            "API sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edin veya Çevrimdışı Demo Önizleme modunu kullanın.",
+            lastNetworkException!);
+    }
+
+    private static List<string> BuildCandidateModels(string primaryModel)
+    {
+        var models = new List<string> { primaryModel };
+        foreach (var fallback in FallbackModels)
+        {
+            if (!models.Contains(fallback, StringComparer.OrdinalIgnoreCase))
+            {
+                models.Add(fallback);
+            }
+        }
+
+        return models;
+    }
+
+    private static bool SupportsThinkingLevel(string model)
+    {
+        return !model.StartsWith("gemini-2.5", StringComparison.OrdinalIgnoreCase) &&
+               !model.StartsWith("gemini-2.0", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsRetryableModelFailure(int statusCode)
+    {
+        return statusCode is 404 or 429 or 500 or 502 or 503 or 504;
     }
 
     private static string ExtractModelTextFromGeminiEnvelope(string rawResponseBody)
     {
         if (string.IsNullOrWhiteSpace(rawResponseBody))
         {
-            throw new AiServiceUnavailableException("Gemini API boş yanıt döndürdü.");
+            throw new AiServiceUnavailableException("API boş yanıt döndürdü.");
         }
 
         try
@@ -333,7 +542,7 @@ public sealed class GeminiAiService : IAiAssistantService
                 candidates.ValueKind != JsonValueKind.Array ||
                 candidates.GetArrayLength() == 0)
             {
-                throw new AiServiceUnavailableException("Gemini API yanıtında aday sonuç (candidates) bulunamadı.");
+                throw new AiServiceUnavailableException("API yanıtında aday sonuç (candidates) bulunamadı.");
             }
 
             var firstCandidate = candidates[0];
@@ -342,7 +551,7 @@ public sealed class GeminiAiService : IAiAssistantService
                 parts.ValueKind != JsonValueKind.Array ||
                 parts.GetArrayLength() == 0)
             {
-                throw new AiServiceUnavailableException("Gemini API yanıt içeriği eksik.");
+                throw new AiServiceUnavailableException("API yanıt içeriği eksik.");
             }
 
             string? text = null;
@@ -375,7 +584,7 @@ public sealed class GeminiAiService : IAiAssistantService
 
             if (string.IsNullOrWhiteSpace(text))
             {
-                throw new AiServiceUnavailableException("Gemini API metin içeriği boş döndü.");
+                throw new AiServiceUnavailableException("API metin içeriği boş döndü.");
             }
 
             return UnwrapJsonText(text);
@@ -386,7 +595,7 @@ public sealed class GeminiAiService : IAiAssistantService
         }
         catch (Exception ex)
         {
-            throw new AiServiceUnavailableException("Gemini API yanıtı geçerli JSON formatında değil.", ex);
+            throw new AiServiceUnavailableException("API yanıtı geçerli JSON formatında değil.", ex);
         }
     }
 
@@ -471,6 +680,183 @@ public sealed class GeminiAiService : IAiAssistantService
     private static string Truncate(string value, int maxLength)
     {
         return value.Length <= maxLength ? value : value[..maxLength];
+    }
+
+    private static (byte[] AudioBytes, string MimeType) ExtractInlineAudioFromGeminiEnvelope(string rawResponseBody)
+    {
+        if (string.IsNullOrWhiteSpace(rawResponseBody))
+        {
+            throw new AiServiceUnavailableException("TTS API boş yanıt döndürdü.");
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(rawResponseBody);
+            if (!doc.RootElement.TryGetProperty("candidates", out var candidates) ||
+                candidates.ValueKind != JsonValueKind.Array ||
+                candidates.GetArrayLength() == 0)
+            {
+                throw new AiServiceUnavailableException("TTS yanıtında ses adayı bulunamadı.");
+            }
+
+            var firstCandidate = candidates[0];
+            if (!firstCandidate.TryGetProperty("content", out var content) ||
+                !content.TryGetProperty("parts", out var parts) ||
+                parts.ValueKind != JsonValueKind.Array ||
+                parts.GetArrayLength() == 0)
+            {
+                throw new AiServiceUnavailableException("TTS yanıt içeriği eksik.");
+            }
+
+            foreach (var part in parts.EnumerateArray())
+            {
+                if (!part.TryGetProperty("inlineData", out var inlineData) ||
+                    inlineData.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                if (!inlineData.TryGetProperty("data", out var dataProp))
+                {
+                    continue;
+                }
+
+                var base64Data = dataProp.GetString();
+                if (string.IsNullOrWhiteSpace(base64Data))
+                {
+                    continue;
+                }
+
+                var mimeType = inlineData.TryGetProperty("mimeType", out var mimeProp)
+                    ? mimeProp.GetString() ?? "audio/wav"
+                    : "audio/wav";
+
+                var audioBytes = Convert.FromBase64String(base64Data);
+                if (audioBytes.Length == 0)
+                {
+                    continue;
+                }
+
+                return (audioBytes, mimeType);
+            }
+
+            throw new AiServiceUnavailableException("TTS yanıtında ses verisi (inlineData) bulunamadı.");
+        }
+        catch (AiServiceUnavailableException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new AiServiceUnavailableException("TTS ses verisi çözümlenemedi.", ex);
+        }
+    }
+
+    private static byte[] EnsureWavBytes(byte[] rawAudioBytes, string mimeType)
+    {
+        if (rawAudioBytes.Length >= 4 &&
+            rawAudioBytes[0] == (byte)'R' &&
+            rawAudioBytes[1] == (byte)'I' &&
+            rawAudioBytes[2] == (byte)'F' &&
+            rawAudioBytes[3] == (byte)'F')
+        {
+            return rawAudioBytes;
+        }
+
+        var sampleRate = ParseSampleRate(mimeType);
+        return WrapPcmAsWav(rawAudioBytes, sampleRate, channels: 1, bitsPerSample: 16);
+    }
+
+    private static int ParseSampleRate(string? mimeType)
+    {
+        if (!string.IsNullOrWhiteSpace(mimeType))
+        {
+            var match = SampleRateRegex.Match(mimeType);
+            if (match.Success && int.TryParse(match.Groups[1].Value, out var rate) && rate is >= 8000 and <= 192000)
+            {
+                return rate;
+            }
+        }
+
+        return 24000;
+    }
+
+    private static byte[] WrapPcmAsWav(byte[] pcmBytes, int sampleRate, short channels, short bitsPerSample)
+    {
+        var dataLength = pcmBytes.Length;
+        var wav = new byte[44 + dataLength];
+        var span = wav.AsSpan();
+
+        var blockAlign = (short)(channels * (bitsPerSample / 8));
+        var byteRate = sampleRate * blockAlign;
+
+        // "RIFF"
+        wav[0] = (byte)'R';
+        wav[1] = (byte)'I';
+        wav[2] = (byte)'F';
+        wav[3] = (byte)'F';
+        BinaryPrimitives.WriteInt32LittleEndian(span.Slice(4, 4), 36 + dataLength);
+
+        // "WAVE"
+        wav[8] = (byte)'W';
+        wav[9] = (byte)'A';
+        wav[10] = (byte)'V';
+        wav[11] = (byte)'E';
+
+        // "fmt "
+        wav[12] = (byte)'f';
+        wav[13] = (byte)'m';
+        wav[14] = (byte)'t';
+        wav[15] = (byte)' ';
+        BinaryPrimitives.WriteInt32LittleEndian(span.Slice(16, 4), 16); // PCM chunk size
+        BinaryPrimitives.WriteInt16LittleEndian(span.Slice(20, 2), 1);  // AudioFormat = 1 (PCM)
+        BinaryPrimitives.WriteInt16LittleEndian(span.Slice(22, 2), channels);
+        BinaryPrimitives.WriteInt32LittleEndian(span.Slice(24, 4), sampleRate);
+        BinaryPrimitives.WriteInt32LittleEndian(span.Slice(28, 4), byteRate);
+        BinaryPrimitives.WriteInt16LittleEndian(span.Slice(32, 2), blockAlign);
+        BinaryPrimitives.WriteInt16LittleEndian(span.Slice(34, 2), bitsPerSample);
+
+        // "data"
+        wav[36] = (byte)'d';
+        wav[37] = (byte)'a';
+        wav[38] = (byte)'t';
+        wav[39] = (byte)'a';
+        BinaryPrimitives.WriteInt32LittleEndian(span.Slice(40, 4), dataLength);
+
+        Buffer.BlockCopy(pcmBytes, 0, wav, 44, dataLength);
+        return wav;
+    }
+
+    private static double ComputeWavDurationSeconds(string filePath, int totalBytes, int fallbackSampleRate)
+    {
+        try
+        {
+            using var reader = new WaveFileReader(filePath);
+            return Math.Round(reader.TotalTime.TotalSeconds, 2);
+        }
+        catch
+        {
+            var pcmBytes = Math.Max(0, totalBytes - 44);
+            var bytesPerSecond = Math.Max(1, fallbackSampleRate * 2);
+            return Math.Round((double)pcmBytes / bytesPerSecond, 2);
+        }
+    }
+
+    private static string BuildShortTitle(string prompt)
+    {
+        var singleLine = Regex.Replace(prompt.Trim(), @"\s+", " ");
+        if (string.IsNullOrWhiteSpace(singleLine))
+        {
+            return "AI Ses Klibi";
+        }
+
+        if (singleLine.Length <= 50)
+        {
+            return singleLine;
+        }
+
+        var cut = singleLine[..49].TrimEnd();
+        return cut + "…";
     }
 
     private sealed class PresetPayload

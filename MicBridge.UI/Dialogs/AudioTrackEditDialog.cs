@@ -21,7 +21,7 @@ namespace MicBridge.UI.Dialogs;
 
 /// <summary>
 /// Modal dialog for adding or editing an <see cref="AudioTrack"/> with automatic audio metadata
-/// detection (duration, file size, format) and one-click Gemini AI tag & category suggestion.
+/// detection (duration, file size, format) and one-click AI tag & category suggestion.
 /// </summary>
 public sealed class AudioTrackEditDialog : XtraForm
 {
@@ -188,7 +188,7 @@ public sealed class AudioTrackEditDialog : XtraForm
 
         _aiTagButton = new SimpleButton
         {
-            Text = "AI Etiket Öner",
+            Text = "Etiketle",
             Dock = DockStyle.Fill,
             Margin = new Padding(8, 0, 0, 0)
         };
@@ -376,7 +376,7 @@ public sealed class AudioTrackEditDialog : XtraForm
 
         if (string.IsNullOrWhiteSpace(seedText))
         {
-            _notifications.ShowWarning("AI Etiket Önerisi", "Önce bir ses dosyası seçin veya başlık yazın.");
+            _notifications.ShowWarning("Etiketleisi", "Önce bir ses dosyası seçin veya başlık yazın.");
             return;
         }
 
@@ -401,14 +401,14 @@ public sealed class AudioTrackEditDialog : XtraForm
                 _categoryLookup.EditValue = matchedCategory.Id;
             }
 
-            var modeTag = _aiService.IsApiKeyConfigured ? "Gemini AI" : "Çevrimdışı Demo";
+            var modeTag = _aiService.IsApiKeyConfigured ? "AI" : "Hızlı Öneri";
             _notifications.ShowSuccess($"Etiket Önerisi ({modeTag})", suggestion.Rationale);
         }
         catch (AiServiceUnavailableException ex)
         {
             var fallback = GeminiAiFallback.SuggestOfflineTags(seedText, categoryNames);
             _tagsEdit.Text = fallback.FormattedTags;
-            _notifications.ShowWarning("Gemini API Ulaşılamadı", $"{ex.Message} Çevrimdışı öneri uygulandı.");
+            _notifications.ShowWarning("API bağlantısı kurulamadı", $"{ex.Message} Yerel öneri uygulandı.");
         }
         catch (Exception ex)
         {

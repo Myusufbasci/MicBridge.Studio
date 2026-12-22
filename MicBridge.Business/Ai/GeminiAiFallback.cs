@@ -23,7 +23,7 @@ public static class GeminiAiFallback
             return new AiPresetSuggestionDto
             {
                 PresetName = "Retro Radyo Yayını",
-                Description = "Orta frekansları öne çıkaran, alt ve üst bantları daraltan sıcak radyo/telsiz tonu (Çevrimdışı Demo).",
+                Description = "Orta frekansları öne çıkaran, alt ve üst bantları daraltan sıcak radyo/telsiz tonu.",
                 PitchShiftSemitones = 0.0f,
                 GateThresholdDb = -40.0f,
                 EqLowGainDb = -9.5f,
@@ -39,7 +39,7 @@ public static class GeminiAiFallback
             return new AiPresetSuggestionDto
             {
                 PresetName = "Sinematik Derin Ses",
-                Description = "Düşük frekans vurgusu ve hafif pes pitch kaydırmasıyla güçlü fragman sesi (Çevrimdışı Demo).",
+                Description = "Düşük frekans vurgusu ve hafif pes ton kaydırmasıyla güçlü fragman sesi.",
                 PitchShiftSemitones = -3.0f,
                 GateThresholdDb = -46.0f,
                 EqLowGainDb = 6.5f,
@@ -55,7 +55,7 @@ public static class GeminiAiFallback
             return new AiPresetSuggestionDto
             {
                 PresetName = "Siber Robotik",
-                Description = "Keskin orta-üst vurgu ve sıkı noise gate ile mekanik bilimkurgu tonu (Çevrimdışı Demo).",
+                Description = "Keskin orta-üst vurgu ve sıkı noise gate ile mekanik bilimkurgu tonu.",
                 PitchShiftSemitones = -1.5f,
                 GateThresholdDb = -36.0f,
                 EqLowGainDb = -4.0f,
@@ -71,7 +71,7 @@ public static class GeminiAiFallback
             return new AiPresetSuggestionDto
             {
                 PresetName = "Helyum / İnce Ton",
-                Description = "Yüksek pitch ve parlak tiz vurgusuyla eğlenceli yayın efekti (Çevrimdışı Demo).",
+                Description = "Yüksek pitch ve parlak tiz vurgusuyla eğlenceli yayın efekti.",
                 PitchShiftSemitones = 5.5f,
                 GateThresholdDb = -44.0f,
                 EqLowGainDb = -5.0f,
@@ -87,7 +87,7 @@ public static class GeminiAiFallback
             return new AiPresetSuggestionDto
             {
                 PresetName = "Stüdyo Podcast Netliği",
-                Description = "Sıcak alt ton, dengeli orta frekans ve parlak vokal netliği sunan profesyonel yayın preseti (Çevrimdışı Demo).",
+                Description = "Sıcak alt ton, dengeli orta frekans ve parlak vokal netliği sunan yayın profili.",
                 PitchShiftSemitones = 0.0f,
                 GateThresholdDb = -48.0f,
                 EqLowGainDb = 3.0f,
@@ -101,7 +101,7 @@ public static class GeminiAiFallback
         return new AiPresetSuggestionDto
         {
             PresetName = "Dengeli Yayın Tonu",
-            Description = $"'{(string.IsNullOrWhiteSpace(normalized) ? "Genel Yayın" : normalized)}' istemi için dengeli EQ ve limiter ayarları (Çevrimdışı Demo).",
+            Description = $"'{(string.IsNullOrWhiteSpace(normalized) ? "Genel Yayın" : normalized)}' için dengeli EQ ve limiter ayarları.",
             PitchShiftSemitones = 0.0f,
             GateThresholdDb = -45.0f,
             EqLowGainDb = 2.0f,
