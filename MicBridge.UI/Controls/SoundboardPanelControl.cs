@@ -288,27 +288,14 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware,
 
         _tileView.TileHtmlTemplate.Template = BuildTileHtmlTemplate();
         _tileView.CustomItemTemplate += OnCustomItemTemplate;
-        _tileView.CustomRowFilter += OnTileCustomRowFilter;
         _tileView.ItemClick += OnTileItemClick;
         _tileView.FocusedRowChanged += OnTileFocusedRowChanged;
     }
 
-    private void OnTileCustomRowFilter(object? sender, RowFilterEventArgs e)
+    private bool IsPadBlockedByCategoryFilter(SoundboardPadViewModel pad)
     {
-        if (!_selectedCategoryFilterId.HasValue)
-        {
-            return;
-        }
-
-        if (e.ListSourceRow >= 0 && e.ListSourceRow < _pads.Count)
-        {
-            var pad = _pads[e.ListSourceRow];
-            if (!pad.IsAssigned || pad.CategoryId != _selectedCategoryFilterId.Value)
-            {
-                e.Visible = false;
-                e.Handled = true;
-            }
-        }
+        return _selectedCategoryFilterId.HasValue &&
+               (!pad.IsAssigned || pad.CategoryId != _selectedCategoryFilterId.Value);
     }
 
     private void OnCustomItemTemplate(object? sender, TileViewCustomItemTemplateEventArgs e)
@@ -1068,7 +1055,18 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware,
         e.SuppressKeyPress = true;
         _selectedSlotNumber = pad.SlotNumber;
 
-        if (_isEditMode || !pad.IsAssigned)
+        if (_isEditMode)
+        {
+            await OpenSlotAssignDialogAsync(pad.SlotNumber);
+            return;
+        }
+
+        if (IsPadBlockedByCategoryFilter(pad))
+        {
+            return;
+        }
+
+        if (!pad.IsAssigned)
         {
             await OpenSlotAssignDialogAsync(pad.SlotNumber);
             return;
@@ -1092,7 +1090,18 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware,
 
         _selectedSlotNumber = pad.SlotNumber;
 
-        if (_isEditMode || !pad.IsAssigned)
+        if (_isEditMode)
+        {
+            await OpenSlotAssignDialogAsync(pad.SlotNumber);
+            return;
+        }
+
+        if (IsPadBlockedByCategoryFilter(pad))
+        {
+            return;
+        }
+
+        if (!pad.IsAssigned)
         {
             await OpenSlotAssignDialogAsync(pad.SlotNumber);
             return;
@@ -1143,6 +1152,11 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware,
     private async Task TogglePlaySlotAsync(int slotNumber)
     {
         if (!_padBySlot.TryGetValue(slotNumber, out var pad))
+        {
+            return;
+        }
+
+        if (IsPadBlockedByCategoryFilter(pad) && !_audioEngine.IsSlotPlaying(slotNumber))
         {
             return;
         }
