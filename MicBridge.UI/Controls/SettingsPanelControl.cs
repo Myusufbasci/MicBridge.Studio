@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Windows.Forms;
 using DevExpress.LookAndFeel;
 using DevExpress.Utils;
@@ -8,21 +9,24 @@ using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
 using MicBridge.Core.Enums;
 using MicBridge.Core.Interfaces;
+using MicBridge.Core.Localization;
 using MicBridge.Core.Theme;
+using MicBridge.UI.Localization;
 using MicBridge.UI.Theme;
 
 namespace MicBridge.UI.Controls;
 
 /// <summary>
 /// Dedicated Desktop Settings &amp; Appearance module achieving full parity with the Android
-/// Settings -> Appearance panel: System / Dark / Soft Cream theme selection, 6 everyday preset
-/// accents, custom accent color picker + hex entry with WCAG >= 4.5:1 contrast protection,
-/// and one-click reset to shared defaults (Dark + Green #10B981).
+/// Settings -&gt; Appearance &amp; Language panel: 20-language live selector, System / Dark / Soft Cream
+/// theme selection, 6 everyday preset accents, custom accent color picker + hex entry with
+/// WCAG &gt;= 4.5:1 contrast protection, and one-click reset to shared defaults (Dark + Green #10B981).
 /// </summary>
-public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
+public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware, IStudioLanguageAware
 {
     private readonly Action<StudioThemeMode, string?> _applyAppearance;
     private readonly Action _resetAppearance;
+    private readonly Action<string> _applyLanguage;
     private readonly INotificationService _notifications;
     private readonly string _settingsFilePath;
 
@@ -40,13 +44,24 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
     private readonly PanelControl _scrollContainer;
 
     // Cards
+    private readonly PanelControl _languageCard;
     private readonly PanelControl _themeCard;
     private readonly PanelControl _accentCard;
     private readonly PanelControl _summaryCard;
+    private readonly LabelControl _languageCardHeader;
+    private readonly LabelControl _themeCardHeader;
+    private readonly LabelControl _accentCardHeader;
+    private readonly LabelControl _summaryCardHeader;
     private readonly List<Panel> _surfacePanels = new();
     private readonly List<Panel> _gapPanels = new();
     private readonly List<LabelControl> _sectionHeaders = new();
     private readonly List<LabelControl> _fieldLabels = new();
+
+    // Language selector controls (20-language catalog)
+    private readonly LabelControl _languageActiveValueLabel;
+    private readonly LabelControl _languageFieldLabel;
+    private readonly LookUpEdit _languageLookup;
+    private readonly LabelControl _languageHintLabel;
 
     // Theme mode controls (exact 3 Android choices: System, Dark, Light/WarmCream)
     private readonly SimpleButton _btnSystemMode;
@@ -56,6 +71,7 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
 
     // Accent controls (6 Android presets + custom accent + default reset)
     private readonly LabelControl _accentActiveValueLabel;
+    private readonly LabelControl _customAccentFieldLabel;
     private readonly List<(SimpleButton Button, AccentPreset Preset)> _presetButtons = new();
     private readonly ColorPickEdit _customColorPick;
     private readonly TextEdit _customHexEdit;
@@ -63,8 +79,14 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
     private readonly SimpleButton _defaultGreenButton;
 
     // Live contrast & persistence summary labels
+    private readonly LabelControl _summaryThemeCaptionLabel;
+    private readonly LabelControl _summaryAccentCaptionLabel;
+    private readonly LabelControl _summaryLanguageCaptionLabel;
+    private readonly LabelControl _summaryContrastCaptionLabel;
+    private readonly LabelControl _summaryPersistenceCaptionLabel;
     private readonly LabelControl _summaryThemeLabel;
     private readonly LabelControl _summaryAccentLabel;
+    private readonly LabelControl _summaryLanguageLabel;
     private readonly LabelControl _summaryContrastLabel;
     private readonly LabelControl _summaryPersistenceLabel;
 
@@ -72,11 +94,13 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         Action<StudioThemeMode, string?> applyAppearance,
         Action resetAppearance,
         INotificationService notifications,
-        string? settingsFilePath = null)
+        string? settingsFilePath = null,
+        Action<string>? applyLanguage = null)
     {
         _applyAppearance = applyAppearance ?? throw new ArgumentNullException(nameof(applyAppearance));
         _resetAppearance = resetAppearance ?? throw new ArgumentNullException(nameof(resetAppearance));
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
+        _applyLanguage = applyLanguage ?? StudioLocalizationManager.ApplyLanguage;
         _settingsFilePath = string.IsNullOrWhiteSpace(settingsFilePath)
             ? StudioUserPreferences.GetDefaultFilePath()
             : settingsFilePath;
@@ -115,29 +139,30 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
 
         _titleLabel = new LabelControl
         {
-            Text = "Ayarlar & Görünüm",
             Dock = DockStyle.Fill,
             AutoSizeMode = LabelAutoSizeMode.None
         };
         _titleLabel.Appearance.Font = new Font("Segoe UI Semibold", 12.5f, FontStyle.Bold);
+        _titleLabel.Appearance.TextOptions.HotkeyPrefix = HKeyPrefix.None;
         _titleLabel.Appearance.Options.UseFont = true;
+        _titleLabel.Appearance.Options.UseTextOptions = true;
 
         _subtitleLabel = new LabelControl
         {
-            Text = "Android MicBridge Ayarlar görünümü ile tam tema, vurgu rengi ve kontrast uyumu",
             Dock = DockStyle.Fill,
             AutoSizeMode = LabelAutoSizeMode.None
         };
         _subtitleLabel.Appearance.Font = new Font("Segoe UI", 8.75f);
+        _subtitleLabel.Appearance.TextOptions.HotkeyPrefix = HKeyPrefix.None;
         _subtitleLabel.Appearance.Options.UseFont = true;
+        _subtitleLabel.Appearance.Options.UseTextOptions = true;
 
         titleStack.Controls.Add(_titleLabel, 0, 0);
         titleStack.Controls.Add(_subtitleLabel, 0, 1);
 
         _resetAllButton = new SimpleButton
         {
-            Text = "Varsayılana Sıfırla",
-            Width = 158,
+            Width = 172,
             Height = 34,
             Margin = new Padding(12, 4, 0, 0),
             ImageOptions =
@@ -174,12 +199,74 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         };
         _scrollHost.Controls.Add(_scrollContainer);
 
-        // Build cards (remember Dock.Top stacks bottom-to-top)
-        _summaryCard = CreateCard("GÖRÜNÜM ÖZETİ && KALICILIK", null, out var summaryBody);
-        _accentCard = CreateCard("VURGU RENGİ", out _accentActiveValueLabel, out var accentBody);
-        _themeCard = CreateCard("TEMA MODU", out _themeActiveValueLabel, out var themeBody);
+        // Build cards (Dock.Top stacks bottom-to-top)
+        _summaryCard = CreateCard(string.Empty, null, out _summaryCardHeader, out var summaryBody);
+        _accentCard = CreateCard(string.Empty, out _accentCardHeader, out _accentActiveValueLabel, out var accentBody);
+        _themeCard = CreateCard(string.Empty, out _themeCardHeader, out _themeActiveValueLabel, out var themeBody);
+        _languageCard = CreateCard(string.Empty, out _languageCardHeader, out _languageActiveValueLabel, out var languageBody);
 
-        // --- Card 1: Theme Mode (System / Obsidian Koyu / Yumuşak Krem) ---
+        // --- Card 0: Language Selector (20-Language Catalog) ---
+        var languageRow = CreateSurfacePanel(34, new Padding(0, 2, 0, 2));
+        var languageLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent
+        };
+        languageLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 168));
+        languageLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        languageLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+        _languageFieldLabel = CreateFieldLabel(string.Empty);
+        _languageFieldLabel.Dock = DockStyle.Fill;
+
+        _languageLookup = new LookUpEdit
+        {
+            Dock = DockStyle.Left,
+            Width = 280,
+            Height = 28,
+            Margin = new Padding(0, 2, 0, 2)
+        };
+        _languageLookup.Properties.DataSource = StudioLanguages.All;
+        _languageLookup.Properties.DisplayMember = nameof(StudioLanguage.NativeName);
+        _languageLookup.Properties.ValueMember = nameof(StudioLanguage.Code);
+        _languageLookup.Properties.Columns.Clear();
+        _languageLookup.Properties.Columns.Add(new LookUpColumnInfo(nameof(StudioLanguage.NativeName)));
+        _languageLookup.Properties.ShowHeader = false;
+        _languageLookup.Properties.ShowFooter = false;
+        _languageLookup.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
+        _languageLookup.Properties.SearchMode = SearchMode.AutoFilter;
+        _languageLookup.Properties.DropDownRows = 10;
+        _languageLookup.Properties.Appearance.Font = new Font("Segoe UI Semibold", 9f);
+        _languageLookup.Properties.Appearance.Options.UseFont = true;
+        _languageLookup.EditValueChanged += OnLanguageSelectionChanged;
+
+        var lookupWrap = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
+        lookupWrap.Controls.Add(_languageLookup);
+        _surfacePanels.Add(lookupWrap);
+
+        languageLayout.Controls.Add(_languageFieldLabel, 0, 0);
+        languageLayout.Controls.Add(lookupWrap, 1, 0);
+        languageRow.Controls.Add(languageLayout);
+
+        var languageHintRow = CreateSurfacePanel(22, new Padding(0, 2, 0, 0));
+        _languageHintLabel = new LabelControl
+        {
+            Dock = DockStyle.Fill,
+            AutoSizeMode = LabelAutoSizeMode.None
+        };
+        _languageHintLabel.Appearance.Font = new Font("Segoe UI", 8.25f);
+        _languageHintLabel.Appearance.TextOptions.HotkeyPrefix = HKeyPrefix.None;
+        _languageHintLabel.Appearance.Options.UseFont = true;
+        _languageHintLabel.Appearance.Options.UseTextOptions = true;
+        languageHintRow.Controls.Add(_languageHintLabel);
+
+        // Add bottom-to-top for Dock.Top
+        languageBody.Controls.Add(languageHintRow);
+        languageBody.Controls.Add(languageRow);
+
+        // --- Card 1: Theme Mode (System / Obsidian Dark / Soft Cream) ---
         var themeGrid = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -195,13 +282,13 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         themeGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         _surfacePanels.Add(themeGrid);
 
-        _btnSystemMode = CreateThemeOptionButton("Sistem\nWindows temasını izle", new Padding(0, 0, 8, 0));
+        _btnSystemMode = CreateThemeOptionButton(string.Empty, new Padding(0, 0, 8, 0));
         _btnSystemMode.Click += (_, _) => _applyAppearance(StudioThemeMode.System, StudioThemeManager.CurrentAccentHex);
 
-        _btnDarkMode = CreateThemeOptionButton("Obsidian Koyu\nVarsayılan · Mat koyu", new Padding(4, 0, 4, 0));
+        _btnDarkMode = CreateThemeOptionButton(string.Empty, new Padding(4, 0, 4, 0));
         _btnDarkMode.Click += (_, _) => _applyAppearance(StudioThemeMode.Dark, StudioThemeManager.CurrentAccentHex);
 
-        _btnCreamMode = CreateThemeOptionButton("Yumuşak Krem\nParlamasız mat açık", new Padding(8, 0, 0, 0));
+        _btnCreamMode = CreateThemeOptionButton(string.Empty, new Padding(8, 0, 0, 0));
         _btnCreamMode.Click += (_, _) => _applyAppearance(StudioThemeMode.WarmCream, StudioThemeManager.CurrentAccentHex);
 
         themeGrid.Controls.Add(_btnSystemMode, 0, 0);
@@ -218,15 +305,15 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
             RowCount = 1,
             BackColor = Color.Transparent
         };
-        customLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 128));
-        customLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 148));
-        customLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 114));
-        customLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
+        customLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 142));
+        customLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 144));
+        customLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
+        customLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
         customLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         customLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-        var customLbl = CreateFieldLabel("Özel Vurgu Rengi");
-        customLbl.Dock = DockStyle.Fill;
+        _customAccentFieldLabel = CreateFieldLabel(string.Empty);
+        _customAccentFieldLabel.Dock = DockStyle.Fill;
 
         _customColorPick = new ColorPickEdit
         {
@@ -257,7 +344,6 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
 
         _applyHexButton = new SimpleButton
         {
-            Text = "Uygula",
             Dock = DockStyle.Fill,
             Margin = new Padding(0, 2, 8, 2)
         };
@@ -268,9 +354,8 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         var greenResetWrap = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
         _defaultGreenButton = new SimpleButton
         {
-            Text = "Varsayılan Yeşil",
             Dock = DockStyle.Left,
-            Width = 132,
+            Width = 148,
             Height = 30
         };
         _defaultGreenButton.Appearance.Font = new Font("Segoe UI Semibold", 8.25f, FontStyle.Bold);
@@ -279,7 +364,7 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         greenResetWrap.Controls.Add(_defaultGreenButton);
         _surfacePanels.Add(greenResetWrap);
 
-        customLayout.Controls.Add(customLbl, 0, 0);
+        customLayout.Controls.Add(_customAccentFieldLabel, 0, 0);
         customLayout.Controls.Add(_customColorPick, 1, 0);
         customLayout.Controls.Add(_customHexEdit, 2, 0);
         customLayout.Controls.Add(_applyHexButton, 3, 0);
@@ -313,7 +398,6 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
             var btn = new SimpleButton
             {
                 Dock = DockStyle.Fill,
-                Text = $"{presetCopy.DisplayName}  ({presetCopy.Hex})",
                 Margin = new Padding(col > 0 ? 4 : 0, row > 0 ? 6 : 0, col < 2 ? 4 : 0, 0),
                 ImageOptions =
                 {
@@ -334,10 +418,11 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         accentBody.Controls.Add(presetGrid);
 
         // --- Card 3: Summary & Persistence ---
-        _summaryThemeLabel = CreateSummaryRow(summaryBody, "Aktif Tema");
-        _summaryAccentLabel = CreateSummaryRow(summaryBody, "Vurgu Rengi");
-        _summaryContrastLabel = CreateSummaryRow(summaryBody, "WCAG Kontrast");
-        _summaryPersistenceLabel = CreateSummaryRow(summaryBody, "Ayar Dosyası");
+        _summaryThemeLabel = CreateSummaryRow(summaryBody, out _summaryThemeCaptionLabel);
+        _summaryAccentLabel = CreateSummaryRow(summaryBody, out _summaryAccentCaptionLabel);
+        _summaryLanguageLabel = CreateSummaryRow(summaryBody, out _summaryLanguageCaptionLabel);
+        _summaryContrastLabel = CreateSummaryRow(summaryBody, out _summaryContrastCaptionLabel);
+        _summaryPersistenceLabel = CreateSummaryRow(summaryBody, out _summaryPersistenceCaptionLabel);
 
         // Stack cards top-to-bottom (reverse order for Dock.Top)
         _scrollContainer.Controls.Add(_summaryCard);
@@ -345,11 +430,50 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         _scrollContainer.Controls.Add(_accentCard);
         _scrollContainer.Controls.Add(CreateCardGap());
         _scrollContainer.Controls.Add(_themeCard);
+        _scrollContainer.Controls.Add(CreateCardGap());
+        _scrollContainer.Controls.Add(_languageCard);
 
         Controls.Add(_scrollHost);
         Controls.Add(_headerPanel);
 
+        ApplyLanguage();
         ApplyTheme(_palette);
+    }
+
+    public void ApplyLanguage()
+    {
+        _syncingUi = true;
+        try
+        {
+            _titleLabel.Text = StudioLocalizationManager.T("settings.title");
+            _subtitleLabel.Text = StudioLocalizationManager.T("settings.subtitle");
+            _resetAllButton.Text = StudioLocalizationManager.TM("common.reset_defaults");
+
+            _languageCardHeader.Text = StudioLocalizationManager.T("settings.section.language");
+            _languageFieldLabel.Text = StudioLocalizationManager.T("settings.language.label");
+            _languageHintLabel.Text = StudioLocalizationManager.T("settings.language.hint");
+            _languageActiveValueLabel.Text = $"{StudioLocalizationManager.CurrentLanguage.NativeName} ({StudioLocalizationManager.CurrentCode})";
+            _languageLookup.EditValue = StudioLocalizationManager.CurrentCode;
+
+            _themeCardHeader.Text = StudioLocalizationManager.T("settings.section.theme");
+            _accentCardHeader.Text = StudioLocalizationManager.T("settings.section.accent");
+            _customAccentFieldLabel.Text = StudioLocalizationManager.T("settings.accent.custom_label");
+            _applyHexButton.Text = StudioLocalizationManager.TM("common.apply");
+            _defaultGreenButton.Text = StudioLocalizationManager.TM("accent.default_green");
+
+            _summaryCardHeader.Text = StudioLocalizationManager.T("settings.section.summary");
+            _summaryThemeCaptionLabel.Text = StudioLocalizationManager.T("settings.summary.active_theme");
+            _summaryAccentCaptionLabel.Text = StudioLocalizationManager.T("settings.summary.accent");
+            _summaryLanguageCaptionLabel.Text = StudioLocalizationManager.T("settings.summary.language");
+            _summaryContrastCaptionLabel.Text = StudioLocalizationManager.T("settings.summary.contrast");
+            _summaryPersistenceCaptionLabel.Text = StudioLocalizationManager.T("settings.summary.settings_file");
+
+            SyncSelectionsFromThemeManager();
+        }
+        finally
+        {
+            _syncingUi = false;
+        }
     }
 
     public void ApplyTheme(StudioPalette palette)
@@ -382,6 +506,7 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
             _scrollContainer.Appearance.BackColor = _palette.Background;
             _scrollContainer.Appearance.Options.UseBackColor = true;
 
+            StudioThemeManager.StylePanelCard(_languageCard, _palette);
             StudioThemeManager.StylePanelCard(_themeCard, _palette);
             StudioThemeManager.StylePanelCard(_accentCard, _palette);
             StudioThemeManager.StylePanelCard(_summaryCard, _palette);
@@ -408,11 +533,17 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
                 label.Appearance.Options.UseForeColor = true;
             }
 
+            _languageActiveValueLabel.Appearance.ForeColor = _palette.Accent;
+            _languageActiveValueLabel.Appearance.Options.UseForeColor = true;
+            _languageHintLabel.Appearance.ForeColor = _palette.Muted;
+            _languageHintLabel.Appearance.Options.UseForeColor = true;
+
             _themeActiveValueLabel.Appearance.ForeColor = _palette.Accent;
             _themeActiveValueLabel.Appearance.Options.UseForeColor = true;
             _accentActiveValueLabel.Appearance.ForeColor = _palette.Accent;
             _accentActiveValueLabel.Appearance.Options.UseForeColor = true;
 
+            StudioThemeManager.StyleEditor(_languageLookup, _palette);
             StudioThemeManager.StyleEditor(_customColorPick, _palette);
             StudioThemeManager.StyleEditor(_customHexEdit, _palette);
             StudioThemeManager.StyleButton(_applyHexButton, _palette, isPrimary: true);
@@ -426,6 +557,21 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         }
     }
 
+    private void OnLanguageSelectionChanged(object? sender, EventArgs e)
+    {
+        if (_syncingUi || _languageLookup.EditValue is not string code || string.IsNullOrWhiteSpace(code))
+        {
+            return;
+        }
+
+        if (string.Equals(code, StudioLocalizationManager.CurrentCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _applyLanguage(code);
+    }
+
     private void SyncSelectionsFromThemeManager()
     {
         var currentMode = StudioThemeManager.CurrentMode;
@@ -433,8 +579,17 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         var rawAccentHex = StudioThemeManager.CurrentAccentHex;
         var systemDark = StudioThemeManager.IsSystemDarkMode();
 
-        var systemResolvedName = systemDark ? "Obsidian Koyu" : "Yumuşak Krem";
-        _btnSystemMode.Text = $"Sistem\nWindows: {systemResolvedName}";
+        var darkName = StudioLocalizationManager.T("theme.dark");
+        var creamName = StudioLocalizationManager.T("theme.cream");
+        var systemName = StudioLocalizationManager.T("theme.system");
+        var systemResolvedName = systemDark ? darkName : creamName;
+
+        _btnSystemMode.Text = StudioLocalizationManager.EscapeMnemonic(
+            $"{systemName}\n{StudioLocalizationManager.Format("theme.system_windows_subtitle", systemResolvedName)}");
+        _btnDarkMode.Text = StudioLocalizationManager.EscapeMnemonic(
+            $"{darkName}\n{StudioLocalizationManager.T("theme.dark_subtitle")}");
+        _btnCreamMode.Text = StudioLocalizationManager.EscapeMnemonic(
+            $"{creamName}\n{StudioLocalizationManager.T("theme.cream_subtitle")}");
 
         StyleOptionButton(_btnSystemMode, currentMode == StudioThemeMode.System, "system");
         StyleOptionButton(_btnDarkMode, currentMode == StudioThemeMode.Dark, "moon");
@@ -442,18 +597,25 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
 
         _themeActiveValueLabel.Text = currentMode switch
         {
-            StudioThemeMode.System => $"Sistem ({systemResolvedName})",
-            StudioThemeMode.WarmCream => "Yumuşak Krem",
-            _ => "Obsidian Koyu"
+            StudioThemeMode.System => StudioLocalizationManager.Format("theme.system_resolved", systemResolvedName),
+            StudioThemeMode.WarmCream => creamName,
+            _ => darkName
         };
 
         var matchedPreset = StudioPaletteTokens.PresetFor(rawAccentHex);
+        var accentLabel = matchedPreset is not null
+            ? StudioLocalizationManager.AccentName(matchedPreset)
+            : StudioLocalizationManager.T("common.custom");
+
         _accentActiveValueLabel.Text = matchedPreset is not null
-            ? $"{matchedPreset.DisplayName} ({matchedPreset.Hex})"
-            : $"Özel ({rawAccentHex})";
+            ? $"{accentLabel} ({matchedPreset.Hex})"
+            : StudioLocalizationManager.Format("accent.custom_hex", rawAccentHex);
 
         foreach (var (button, preset) in _presetButtons)
         {
+            button.Text = StudioLocalizationManager.EscapeMnemonic(
+                $"{StudioLocalizationManager.AccentName(preset)}  ({preset.Hex})");
+
             var isSelected = matchedPreset is not null &&
                 string.Equals(matchedPreset.Hex, preset.Hex, StringComparison.OrdinalIgnoreCase);
 
@@ -466,16 +628,21 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         var surfaceContrast = StudioPaletteTokens.ContrastRatio(_palette.Accent, _palette.Surface);
         var surface2Contrast = StudioPaletteTokens.ContrastRatio(_palette.Accent, _palette.Surface2);
 
+        var resolvedThemeName = resolvedMode == StudioThemeMode.Dark ? darkName : creamName;
         _summaryThemeLabel.Text = currentMode == StudioThemeMode.System
-            ? $"Sistem → {(resolvedMode == StudioThemeMode.Dark ? "Obsidian Koyu" : "Yumuşak Krem")}"
-            : _palette.Name;
+            ? StudioLocalizationManager.Format("theme.system_arrow", resolvedThemeName)
+            : resolvedThemeName;
         _summaryAccentLabel.Text = string.Equals(rawAccentHex, _palette.AccentHex, StringComparison.OrdinalIgnoreCase)
-            ? $"{(matchedPreset?.DisplayName ?? "Özel")} · {rawAccentHex}"
-            : $"{(matchedPreset?.DisplayName ?? "Özel")} · {rawAccentHex} (Kontrast korumalı: {_palette.AccentHex})";
-        _summaryContrastLabel.Text = $"Surface: {surfaceContrast:F2}:1  ·  Surface2: {surface2Contrast:F2}:1  (Hedef ≥ 4.50:1)";
+            ? $"{accentLabel} · {rawAccentHex}"
+            : StudioLocalizationManager.Format("settings.summary.contrast_protected", accentLabel, rawAccentHex, _palette.AccentHex);
+        _summaryLanguageLabel.Text = $"{StudioLocalizationManager.CurrentLanguage.NativeName}  ({StudioLocalizationManager.CurrentCode})";
+        _summaryContrastLabel.Text = StudioLocalizationManager.Format(
+            "settings.summary.contrast_value",
+            surfaceContrast.ToString("F2", CultureInfo.InvariantCulture),
+            surface2Contrast.ToString("F2", CultureInfo.InvariantCulture));
         _summaryPersistenceLabel.Text = _settingsFilePath;
 
-        foreach (var lbl in new[] { _summaryThemeLabel, _summaryAccentLabel, _summaryContrastLabel, _summaryPersistenceLabel })
+        foreach (var lbl in new[] { _summaryThemeLabel, _summaryAccentLabel, _summaryLanguageLabel, _summaryContrastLabel, _summaryPersistenceLabel })
         {
             lbl.Appearance.ForeColor = _palette.Text;
             lbl.Appearance.Options.UseForeColor = true;
@@ -578,7 +745,7 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         return btn;
     }
 
-    private PanelControl CreateCard(string title, out LabelControl valueLabel, out Panel body)
+    private PanelControl CreateCard(string title, out LabelControl headerLabel, out LabelControl valueLabel, out Panel body)
     {
         valueLabel = new LabelControl
         {
@@ -586,11 +753,13 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
             AutoSizeMode = LabelAutoSizeMode.Horizontal
         };
         valueLabel.Appearance.Font = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold);
+        valueLabel.Appearance.TextOptions.HotkeyPrefix = HKeyPrefix.None;
         valueLabel.Appearance.Options.UseFont = true;
-        return CreateCard(title, valueLabel, out body);
+        valueLabel.Appearance.Options.UseTextOptions = true;
+        return CreateCard(title, valueLabel, out headerLabel, out body);
     }
 
-    private PanelControl CreateCard(string title, LabelControl? rightValueLabel, out Panel body)
+    private PanelControl CreateCard(string title, LabelControl? rightValueLabel, out LabelControl headerLabel, out Panel body)
     {
         var card = new PanelControl
         {
@@ -608,16 +777,18 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         };
         _surfacePanels.Add(headerRow);
 
-        var header = new LabelControl
+        headerLabel = new LabelControl
         {
             Text = title,
             Dock = DockStyle.Left,
             AutoSizeMode = LabelAutoSizeMode.Horizontal
         };
-        header.Appearance.Font = new Font("Segoe UI Semibold", 8f, FontStyle.Bold);
-        header.Appearance.Options.UseFont = true;
-        _sectionHeaders.Add(header);
-        headerRow.Controls.Add(header);
+        headerLabel.Appearance.Font = new Font("Segoe UI Semibold", 8f, FontStyle.Bold);
+        headerLabel.Appearance.TextOptions.HotkeyPrefix = HKeyPrefix.None;
+        headerLabel.Appearance.Options.UseFont = true;
+        headerLabel.Appearance.Options.UseTextOptions = true;
+        _sectionHeaders.Add(headerLabel);
+        headerRow.Controls.Add(headerLabel);
 
         if (rightValueLabel is not null)
         {
@@ -638,7 +809,7 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         return card;
     }
 
-    private LabelControl CreateSummaryRow(Panel body, string labelText)
+    private LabelControl CreateSummaryRow(Panel body, out LabelControl captionLabel)
     {
         var row = CreateSurfacePanel(24, new Padding(0, 2, 0, 2));
         var layout = new TableLayoutPanel
@@ -648,11 +819,11 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
             RowCount = 1,
             BackColor = Color.Transparent
         };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 144));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
-        var lbl = CreateFieldLabel(labelText);
-        lbl.Dock = DockStyle.Fill;
+        captionLabel = CreateFieldLabel(string.Empty);
+        captionLabel.Dock = DockStyle.Fill;
 
         var val = new LabelControl
         {
@@ -660,10 +831,12 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
             AutoSizeMode = LabelAutoSizeMode.None
         };
         val.Appearance.Font = new Font("Segoe UI", 8.75f);
-        val.Appearance.Options.UseFont = true;
         val.Appearance.TextOptions.Trimming = Trimming.EllipsisPath;
+        val.Appearance.TextOptions.HotkeyPrefix = HKeyPrefix.None;
+        val.Appearance.Options.UseFont = true;
+        val.Appearance.Options.UseTextOptions = true;
 
-        layout.Controls.Add(lbl, 0, 0);
+        layout.Controls.Add(captionLabel, 0, 0);
         layout.Controls.Add(val, 1, 0);
         row.Controls.Add(layout);
 
@@ -705,7 +878,9 @@ public sealed class SettingsPanelControl : XtraUserControl, IStudioThemeAware
         };
         lbl.Appearance.Font = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold);
         lbl.Appearance.TextOptions.VAlignment = VertAlignment.Center;
+        lbl.Appearance.TextOptions.HotkeyPrefix = HKeyPrefix.None;
         lbl.Appearance.Options.UseFont = true;
+        lbl.Appearance.Options.UseTextOptions = true;
         _fieldLabels.Add(lbl);
         return lbl;
     }

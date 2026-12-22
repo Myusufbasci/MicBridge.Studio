@@ -11,6 +11,7 @@ using MicBridge.DataAccess;
 using MicBridge.DataAccess.Data;
 using MicBridge.DataAccess.Seed;
 using MicBridge.UI.Forms;
+using MicBridge.UI.Localization;
 using MicBridge.UI.Services;
 using MicBridge.UI.Theme;
 using Microsoft.Extensions.Configuration;
@@ -72,7 +73,7 @@ internal static class Program
             }
             else
             {
-                StudioThemeManager.ShowMessageBox(null, e.Exception.Message, "MicBridge Studio Hatası", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                StudioThemeManager.ShowMessageBox(null, e.Exception.Message, StudioLocalizationManager.T("app.error_title"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => LogFatal("AppDomain", e.ExceptionObject as Exception);
@@ -87,7 +88,7 @@ internal static class Program
             Environment.ExitCode = 1;
             if (string.IsNullOrWhiteSpace(smokeCaptureDir))
             {
-                StudioThemeManager.ShowMessageBox(null, ex.ToString(), "MicBridge Studio Başlatılamadı", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                StudioThemeManager.ShowMessageBox(null, ex.ToString(), StudioLocalizationManager.T("app.startup_error_title"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }
@@ -141,13 +142,15 @@ internal static class Program
             }
         }
 
-        // Initialize DevExpress WXI custom SvgPalette before constructing forms
+        // Initialize UI localization and DevExpress WXI custom SvgPalette before constructing forms
         if (!string.IsNullOrWhiteSpace(smokeCaptureDir))
         {
+            StudioLocalizationManager.ApplyLanguage("tr");
             StudioThemeManager.ApplyTheme(StudioThemeMode.Dark, StudioPaletteTokens.DefaultAccentHex);
         }
         else
         {
+            StudioLocalizationManager.ApplyLanguage(preferences.LanguageCode);
             StudioThemeManager.ApplyTheme(preferences.ThemeMode, preferences.AccentHex);
         }
 

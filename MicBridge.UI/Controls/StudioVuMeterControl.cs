@@ -160,11 +160,11 @@ public sealed class StudioVuMeterControl : XtraUserControl, IStudioThemeAware
 
         TextRenderer.DrawText(
             g,
-            _labelText.ToUpperInvariant(),
+            _labelText,
             labelFont,
             new Rectangle(padX, 0, Math.Max(40, Width - 74), labelHeight),
             _palette.Muted,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
         TextRenderer.DrawText(
             g,

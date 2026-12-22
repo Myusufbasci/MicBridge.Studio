@@ -3,12 +3,13 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MicBridge.Core.Enums;
+using MicBridge.Core.Localization;
 
 namespace MicBridge.Core.Theme;
 
 /// <summary>
 /// Persisted per-user studio preferences stored in <c>%LOCALAPPDATA%\MicBridgeStudio\studio-settings.json</c>.
-/// Preserves theme mode, preset accent hex, and microphone mute/unmute cue sound assignments across restarts.
+/// Preserves theme mode, preset accent hex, UI display language, and microphone mute/unmute cue sound assignments across restarts.
 /// </summary>
 public sealed class StudioUserPreferences
 {
@@ -21,6 +22,8 @@ public sealed class StudioUserPreferences
     public StudioThemeMode ThemeMode { get; set; } = StudioThemeMode.Dark;
 
     public string AccentHex { get; set; } = StudioPaletteTokens.DefaultAccentHex;
+
+    public string LanguageCode { get; set; } = StudioLanguages.DefaultCode;
 
     public int? MicUnmuteTrackId { get; set; }
 
@@ -57,6 +60,7 @@ public sealed class StudioUserPreferences
             }
 
             parsed.AccentHex = StudioPaletteTokens.NormalizeOpaqueHex(parsed.AccentHex);
+            parsed.LanguageCode = StudioLanguages.NormalizeCode(parsed.LanguageCode);
 
             return parsed;
         }
@@ -87,6 +91,7 @@ public sealed class StudioUserPreferences
         }
 
         preferences.AccentHex = StudioPaletteTokens.NormalizeOpaqueHex(preferences.AccentHex);
+        preferences.LanguageCode = StudioLanguages.NormalizeCode(preferences.LanguageCode);
 
         var path = string.IsNullOrWhiteSpace(filePath) ? GetDefaultFilePath() : filePath;
         try
