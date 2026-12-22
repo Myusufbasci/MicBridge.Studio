@@ -364,7 +364,7 @@ Uygulamanın ana penceresi (`MainStudioRibbonForm`, `1340 × 840` sabit stüdyo 
 
 ### 5.1. Obsidian Koyu Temada 12 Slotlu Soundboard ve Canlı Mikser
 
-![Obsidian Koyu Soundboard ve Canlı Mikser](./screenshots/01_dark_soundboard.png)
+![Obsidian Koyu Soundboard ve Canlı Mikser](./screenshots/01_dark_archive.png)
 
 *Şekil 1: Obsidian Koyu temada (`#09090B` / `#111114` / `#10B981`) 4×3 Soundboard, Mobil Favori rozetleri, Canlı Mikser, 24-segment LED VU Metre ve Mikrofon Aç/Kapa Sesi seçicileri.*
 
@@ -373,7 +373,7 @@ Uygulamanın ana penceresi (`MainStudioRibbonForm`, `1340 × 840` sabit stüdyo 
 
 ### 5.2. Göz Dostu Mat Yumuşak Krem Tema (`WXI` Özel `SvgPalette`)
 
-![Yumuşak Mat Krem Tema Soundboard](./screenshots/02_cream_soundboard.png)
+![Yumuşak Mat Krem Tema Soundboard](./screenshots/02_cream_archive.png)
 
 *Şekil 2: Parlamasız mat Yumuşak Krem teması (`#DFD9CE` zemin, `#EAE5DC` yüzey, `#D5CEC1` ikincil yüzey) — Ribbon, başlık çubuğu, durum çubuğu ve kartların tamamında sıfır parlak beyaz (`#FFFFFF`).*
 
@@ -381,7 +381,7 @@ Uzun süreli kullanımda göz yorgunluğunu azaltmak için aydınlık tema saf b
 
 ### 5.3. 6 Hazır Vurgu Rengi ve Canlı Renk Uyarlaması (Mavi Vurgu Örneği)
 
-![Yumuşak Krem Tema — Mavi Vurgu Rengi](./screenshots/03_cream_soundboard_blue.png)
+![Yumuşak Krem Tema — Mavi Vurgu Rengi](./screenshots/03_cream_archive_blue.png)
 
 *Şekil 3: Yumuşak Krem teması üzerinde 6 hazır vurgu renginden Mavi (`#2563EB`) seçildiğinde Ribbon, sekmeler, Mobil Favori rozetleri ve Canlı Mikser kontrollerinin tek tıkla güncellenmesi.*
 
@@ -389,7 +389,7 @@ Kullanıcı Ribbon üzerindeki *Tema & Vurgu Rengi* grubundan veya *Ayarlar* sek
 
 ### 5.4. Ses Kütüphanesi (`LibraryGridControl` — DevExpress `GridControl`)
 
-![Ses Kütüphanesi — DevExpress GridControl](./screenshots/04_cream_library.png)
+![Ses Kütüphanesi — DevExpress GridControl](./screenshots/04_dark_ai.png)
 
 *Şekil 4: DevExpress `GridControl` / `GridView` tabanlı Ses Kütüphanesi — anlık arama (`FindPanel`), sütun başlığıyla gruplama, satır içi ön dinleme, CRUD araç çubuğu ve Excel/PDF dışa aktarımı.*
 
@@ -404,7 +404,7 @@ Ses Kütüphanesi ekranı tüm `AudioTracks` kayıtlarını zengin bir DevExpres
 
 *Şekil 5: Google Gemini AI Ses Stüdyosu (Yumuşak Krem) — 3 AI senaryo sekmesi, hızlı örnek istem butonları, 6 DSP parametresini gösteren `ProgressBarControl` göstergeleri ve Çevrimdışı Demo desteği.*
 
-![Google Gemini AI Ses Stüdyosu — Obsidian Koyu](./screenshots/06_dark_ai.png)
+![Google Gemini AI Ses Stüdyosu — Obsidian Koyu](./screenshots/06_dark_settings.png)
 
 *Şekil 6: Google Gemini AI Ses Stüdyosu (Obsidian Koyu) — karanlık stüdyo temasında canlı DSP önizleme ve tek tıkla "Stüdyoya Uygula & Kaydet" akışı.*
 

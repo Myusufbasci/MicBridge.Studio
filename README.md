@@ -25,18 +25,18 @@
 
 ## Ekran Görüntüleri
 
-### Obsidian Koyu Soundboard & Canlı Mikser
-![Obsidian Koyu Soundboard ve Canlı Mikser](./docs/screenshots/01_dark_soundboard.png)
+### Obsidian Koyu Arşiv Ekranı (2×6 Soundboard & Ses Kütüphanesi)
+![Obsidian Koyu Arşiv Ekranı](./docs/screenshots/01_dark_archive.png)
 
-### Göz Dostu Mat Yumuşak Krem Tema & Mavi Vurgu Rengi
+### Göz Dostu Mat Yumuşak Krem Tema & Vurgu Renkleri
 | Yumuşak Krem (Varsayılan Yeşil Vurgu) | Yumuşak Krem (Mavi `#2563EB` Vurgu) |
 |---|---|
-| ![Yumuşak Krem Soundboard](./docs/screenshots/02_cream_soundboard.png) | ![Yumuşak Krem Mavi Vurgu](./docs/screenshots/03_cream_soundboard_blue.png) |
+| ![Yumuşak Krem Arşiv](./docs/screenshots/02_cream_archive.png) | ![Yumuşak Krem Mavi Vurgu](./docs/screenshots/03_cream_archive_blue.png) |
 
-### Ses Kütüphanesi (`GridControl`) & Google Gemini AI Ses Stüdyosu
-| Ses Kütüphanesi (`GridControl`) | Google Gemini AI (Yumuşak Krem) | Google Gemini AI (Obsidian Koyu) |
+### Yapay Zeka Stüdyosu & Ayarlar (20 Dil + Tema + Vurgu Rengi)
+| Yapay Zeka Stüdyosu (Koyu) | Yapay Zeka Stüdyosu (Krem) | Ayarlar & 20 Dil |
 |---|---|---|
-| ![Ses Kütüphanesi](./docs/screenshots/04_cream_library.png) | ![Gemini AI Yumuşak Krem](./docs/screenshots/05_cream_ai.png) | ![Gemini AI Obsidian Koyu](./docs/screenshots/06_dark_ai.png) |
+| ![AI Stüdyosu Koyu](./docs/screenshots/04_dark_ai.png) | ![AI Stüdyosu Krem](./docs/screenshots/05_cream_ai.png) | ![Ayarlar](./docs/screenshots/06_dark_settings.png) |
 
 ---
 
