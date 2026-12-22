@@ -528,13 +528,31 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware,
               background-color: {{dragBg}};
               border: 2px solid {{p.AccentHex}};
             }
-            .pad.dimmed {
+            .pad.dimmed,
+            .pad.dimmed:hover,
+            .pad.dimmed:active,
+            .pad.dimmed.focused {
               background-color: {{emptyBg}};
-              border-color: {{p.BorderHex}};
+              border: 1px solid {{p.BorderHex}};
+              color: {{p.MutedHex}};
+              opacity: 0.36;
+            }
+            .pad.dimmed .pad-title,
+            .pad.dimmed .hotkey-pill,
+            .pad.dimmed .cat-name,
+            .pad.dimmed .duration,
+            .pad.dimmed .action-play {
               color: {{p.MutedHex}};
             }
-            .pad.dimmed:hover {
-              border-color: {{p.BorderStrongHex}};
+            .pad.dimmed .hotkey-pill {
+              background-color: {{emptyBg}};
+              border-color: {{p.BorderHex}};
+            }
+            .pad.dimmed .cat-dot {
+              background-color: {{p.MutedHex}};
+            }
+            .pad.dimmed .progress-bar {
+              background-color: transparent;
             }
             .pad-inner {
               display: flex;
