@@ -427,7 +427,7 @@ public sealed class MainStudioRibbonForm : BaseStudioForm
             Dock = DockStyle.Fill,
             Horizontal = true,
             FixedPanel = SplitFixedPanel.Panel1,
-            SplitterPosition = 545,
+            SplitterPosition = 580,
             ShowSplitGlyph = DefaultBoolean.True,
             BorderStyle = BorderStyles.NoBorder
         };

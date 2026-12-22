@@ -276,8 +276,8 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware,
         _tileView.OptionsTiles.IndentBetweenItems = TileGap;
         _tileView.OptionsTiles.Padding = new Padding(OuterPadding, 4, OuterPadding, OuterPadding);
         _tileView.OptionsTiles.ItemPadding = new Padding(0);
-        _tileView.OptionsTiles.ItemSize = new Size(256, 98);
-        _tileView.OptionsTiles.ScrollMode = TileControlScrollMode.ScrollBar;
+        _tileView.OptionsTiles.ItemSize = new Size(240, 88);
+        _tileView.OptionsTiles.ScrollMode = TileControlScrollMode.None;
         _tileView.OptionsTiles.HighlightFocusedTileStyle = HighlightFocusedTileStyle.None;
         _tileView.OptionsTiles.ItemBorderVisibility = TileItemBorderVisibility.Never;
         _tileView.OptionsTiles.AllowItemHover = true;
@@ -958,11 +958,11 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware,
             return;
         }
 
-        var availW = _gridControl.ClientSize.Width - (OuterPadding * 2) - 4;
-        var availH = _gridControl.ClientSize.Height - (OuterPadding + 8);
+        var availW = _gridControl.ClientSize.Width - (OuterPadding * 2) - 24;
+        var availH = _gridControl.ClientSize.Height - (OuterPadding + 16);
 
-        var tileW = Math.Max(180, (availW - (TileGap * (GridColumns - 1))) / GridColumns);
-        var tileH = Math.Max(72, (availH - (TileGap * (GridRows - 1))) / GridRows);
+        var tileW = Math.Max(140, (availW - (TileGap * (GridColumns - 1))) / GridColumns);
+        var tileH = Math.Max(64, (availH - (TileGap * (GridRows - 1))) / GridRows);
 
         var target = new Size(tileW, tileH);
         if (_tileView.OptionsTiles.ItemSize != target)
