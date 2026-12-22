@@ -125,7 +125,7 @@ public sealed class StudioUsageReport : XtraReport
             ("TOPLAM SES", stats.TotalTracks.ToString(), $"{stats.TotalLibrarySizeKb / 1024.0:0.0} MB kütüphane"),
             ("DOLU SLOT", $"{stats.AssignedSlots} / {stats.TotalSlots}", "Stream Deck 4×3"),
             ("TOPLAM ÇALMA", stats.TotalPlayCount.ToString("N0"), $"{stats.TotalVoicePresets} ses preseti"),
-            ("KATEGORİ SAYISI", stats.TotalCategories.ToString(), $"{stats.AiGeneratedPresets} Gemini AI preset")
+            ("KATEGORİ SAYISI", stats.TotalCategories.ToString(), $"{stats.AiGeneratedPresets} AI preset")
         };
 
         for (var i = 0; i < kpis.Length; i++)

@@ -13,7 +13,6 @@ using DevExpress.Utils.Drawing;
 using DevExpress.Utils.Svg;
 using DevExpress.XtraBars;
 using DevExpress.XtraBars.Docking;
-using DevExpress.XtraBars.Ribbon;
 using DevExpress.XtraBars.ViewInfo;
 using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
@@ -30,7 +29,7 @@ namespace MicBridge.UI.Theme;
 /// <summary>
 /// Centralized DevExpress WXI custom <see cref="SvgPalette"/> + <see cref="StudioPalette"/> theme manager
 /// keeping System, Obsidian Koyu Dark, and low-glare matte Yumuşak Krem Light themes edge-to-edge consistent
-/// across Titlebar, Ribbon, DockPanels, StatusBar, Editors, and Tiles with zero stark white patches.
+/// across Titlebar, DockPanels, StatusBar, Editors, and Tiles with zero stark white patches.
 /// </summary>
 public static class StudioThemeManager
 {
@@ -346,25 +345,29 @@ public static class StudioThemeManager
         }
     }
 
-    public static void StyleChrome(RibbonControl ribbon, RibbonStatusBar statusBar, DockManager? dockManager, StudioPalette p)
+    internal static void FitActions(Control host, params SimpleButton[] buttons)
     {
-        ArgumentNullException.ThrowIfNull(ribbon);
-        ArgumentNullException.ThrowIfNull(statusBar);
-        ArgumentNullException.ThrowIfNull(p);
-
-        ribbon.BackColor = p.Background;
-        ribbon.ForeColor = p.Text;
-        statusBar.BackColor = p.Background;
-        statusBar.ForeColor = p.Text;
-
-        var ribbonState = RoundedRibbons.GetOrCreateValue(ribbon);
-        if (!ribbonState.IsAttached)
+        var available = host.DisplayRectangle.Width;
+        foreach (var button in buttons)
         {
-            ribbonState.IsAttached = true;
-            ribbon.CustomDrawItem += (_, e) => OnRoundedRibbonItemCustomDraw(ribbon, e);
+            button.Width = TextRenderer.MeasureText(button.AccessibleName ?? string.Empty, button.Appearance.Font).Width + 42;
+            button.Text = MicBridge.UI.Localization.StudioLocalizationManager.EscapeMnemonic(button.AccessibleName ?? string.Empty);
+            available -= button.Width + button.Margin.Horizontal;
         }
 
-        ribbon.Invalidate();
+        for (var i = buttons.Length - 1; i >= 0 && available < 0; i--)
+        {
+            var button = buttons[i];
+            available += button.Width - 36;
+            button.Text = string.Empty;
+            button.Width = 36;
+        }
+    }
+
+    public static void StyleChrome(StatusStrip statusBar, DockManager? dockManager, StudioPalette p)
+    {
+        statusBar.BackColor = p.Background;
+        statusBar.ForeColor = p.Text;
 
         if (dockManager is null)
         {
@@ -517,7 +520,6 @@ public static class StudioThemeManager
     private static readonly ConditionalWeakTable<SimpleButton, RoundedButtonState> RoundedButtons = new();
     private static readonly ConditionalWeakTable<PanelControl, RoundedPanelState> RoundedPanels = new();
     private static readonly ConditionalWeakTable<LabelControl, RoundedPillState> RoundedPills = new();
-    private static readonly ConditionalWeakTable<RibbonControl, RoundedAttachmentState> RoundedRibbons = new();
     private static readonly ConditionalWeakTable<XtraTabControl, RoundedAttachmentState> RoundedTabControls = new();
     private static readonly ConditionalWeakTable<RepositoryItemButtonEdit, RoundedEditorButtonState> RoundedEditorButtons = new();
 
@@ -1009,105 +1011,6 @@ public static class StudioThemeManager
         {
             e.Cache.SmoothingMode = prevSmoothing;
         }
-    }
-
-    private static void OnRoundedRibbonItemCustomDraw(RibbonControl ribbon, BarItemCustomDrawEventArgs e)
-    {
-        if (ribbon.IsDisposed ||
-            e.Bounds.Width <= 4 ||
-            e.Bounds.Height <= 4)
-        {
-            return;
-        }
-
-        var barItem = e.LinkInfo?.Link?.Item
-            ?? (e.RibbonItemInfo?.Item as BarItemLink)?.Item
-            ?? e.RibbonItemInfo?.Item as BarItem;
-
-        if (barItem is null || (barItem is not BarButtonItem && barItem is not BarCheckItem))
-        {
-            return;
-        }
-
-        var isDisabled = !barItem.Enabled || (e.State & BarLinkState.Disabled) != 0;
-        if (isDisabled)
-        {
-            return;
-        }
-
-        var isPressed = (e.State & BarLinkState.Pressed) != 0;
-        var isHovered = !isPressed && (e.State & BarLinkState.Highlighted) != 0;
-        var isSelectedFocus = isHovered && ShouldShowKeyboardFocusRing(ribbon);
-        var isChecked = barItem is BarCheckItem check && check.Checked;
-        var isDanger = string.Equals(barItem.Tag as string, "panic", StringComparison.OrdinalIgnoreCase);
-
-        if (!isChecked && !isHovered && !isPressed && !isSelectedFocus && !isDanger)
-        {
-            return;
-        }
-
-        var p = CurrentPalette;
-        Color fill;
-        Color border;
-        if (isDanger)
-        {
-            fill = isPressed
-                ? StudioPaletteTokens.Blend(p.Danger, p.Surface, 0.34)
-                : isHovered
-                    ? StudioPaletteTokens.Blend(p.Danger, p.Surface, 0.24)
-                    : StudioPaletteTokens.Blend(p.Danger, p.Surface, 0.14);
-            border = isPressed || isHovered || isSelectedFocus
-                ? p.Danger
-                : StudioPaletteTokens.Blend(p.Danger, p.Border, 0.45);
-        }
-        else if (isChecked)
-        {
-            fill = p.AccentSurfaceTint(isPressed ? 0.30 : isHovered ? 0.24 : 0.17);
-            border = p.Accent;
-        }
-        else if (isPressed)
-        {
-            fill = p.AccentSurfaceTint(0.24);
-            border = p.Accent;
-        }
-        else if (isHovered)
-        {
-            fill = p.Surface3;
-            border = p.BorderStrong;
-        }
-        else
-        {
-            fill = p.Surface2;
-            border = p.Accent;
-        }
-
-        var prevSmoothing = e.Cache.SmoothingMode;
-        try
-        {
-            e.Cache.SmoothingMode = SmoothingMode.AntiAlias;
-            var rect = new RectangleF(e.Bounds.X + 1.5f, e.Bounds.Y + 1.5f, e.Bounds.Width - 3f, e.Bounds.Height - 3f);
-            var scaledRadius = StudioShapeTokens.ScaleLogicalPx(StudioShapeTokens.RibbonItemCornerRadiusPx, ribbon.DeviceDpi);
-            var radius = StudioShapeTokens.ClampCornerRadius(scaledRadius, e.Bounds.Width - 3, e.Bounds.Height - 3);
-
-            FillRoundedPath(e.Cache, fill, rect, radius);
-            var strokeWidth = isSelectedFocus
-                ? Math.Max(2, StudioShapeTokens.ScaleLogicalPx(2, ribbon.DeviceDpi))
-                : Math.Max(1, StudioShapeTokens.ScaleLogicalPx(1, ribbon.DeviceDpi));
-            DrawRoundedPath(e.Cache, border, strokeWidth, rect, radius);
-        }
-        finally
-        {
-            e.Cache.SmoothingMode = prevSmoothing;
-        }
-
-        e.DrawGlyph();
-        e.DrawText();
-        if (e.ShouldDrawDropDown)
-        {
-            e.DrawArrow();
-        }
-
-        e.Handled = true;
     }
 
     private static void OnRoundedTabHeaderCustomDraw(object? sender, TabHeaderCustomDrawEventArgs e)

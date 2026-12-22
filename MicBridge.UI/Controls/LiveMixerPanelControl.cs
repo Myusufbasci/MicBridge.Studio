@@ -13,6 +13,7 @@ using MicBridge.Core.DTOs;
 using MicBridge.Core.Entities;
 using MicBridge.Core.Interfaces;
 using MicBridge.Core.Theme;
+using MicBridge.UI.Localization;
 using MicBridge.UI.Theme;
 
 namespace MicBridge.UI.Controls;
@@ -22,7 +23,7 @@ namespace MicBridge.UI.Controls;
 /// live 24-segment LED VU meters, tactile Mic/Effects toggles, Mic Mute/Unmute cue sound
 /// assignments, VoicePreset selector, and real-time Master/Mic/Ducking/3-Band EQ/Noise Gate sliders.
 /// </summary>
-public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
+public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware, IStudioLanguageAware
 {
     private readonly IAudioEngineService _audioEngine;
     private readonly IVoicePresetService _presetService;
@@ -33,6 +34,7 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
 
     private StudioPalette _palette = StudioThemeManager.CurrentPalette;
     private bool _isUpdatingUi;
+    private bool _lastDuckingActive;
     private DateTime _lastMeterPaintUtc = DateTime.MinValue;
     private IReadOnlyList<VoicePreset> _presets = Array.Empty<VoicePreset>();
     private IReadOnlyList<AudioTrack> _tracks = Array.Empty<AudioTrack>();
@@ -44,6 +46,24 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
     private readonly PanelControl _vuCard;
     private readonly PanelControl _togglesCard;
     private readonly PanelControl _mixerCard;
+    private readonly LabelControl _deviceCardHeader;
+    private readonly LabelControl _vuCardHeader;
+    private readonly LabelControl _togglesCardHeader;
+    private readonly LabelControl _mixerCardHeader;
+    private readonly LabelControl _cueSubHeader;
+    private readonly LabelControl _outputDeviceLabel;
+    private readonly LabelControl _inputDeviceLabel;
+    private readonly LabelControl _monitorLabel;
+    private readonly LabelControl _cueUnmuteLabel;
+    private readonly LabelControl _cueMuteLabel;
+    private readonly LabelControl _presetLabel;
+    private readonly LabelControl _masterVolumeLabel;
+    private readonly LabelControl _micGainLabel;
+    private readonly LabelControl _duckingLabel;
+    private readonly LabelControl _eqLowLabel;
+    private readonly LabelControl _eqMidLabel;
+    private readonly LabelControl _eqHighLabel;
+    private readonly LabelControl _gateLabel;
     private readonly List<Panel> _surfacePanels = new();
     private readonly List<Panel> _gapPanels = new();
     private readonly List<TrackBarControl> _sliders = new();
@@ -130,31 +150,29 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         Controls.Add(_scrollHost);
 
         // Build cards in reverse Dock.Top order (bottom-most added first)
-        _mixerCard = CreateCard("SES PROFİLİ && MİKSER", out var mixerBody);
-        _togglesCard = CreateCard("HIZLI KONTROLLER && MİKROFON SESİ", out var togglesBody);
-        _vuCard = CreateCard("CANLI SEVİYE (VU METRE)", out var vuBody);
-        _deviceCard = CreateCard("SANAL KABLO && CİHAZLAR", out var deviceBody);
+        _mixerCard = CreateCard(string.Empty, out _mixerCardHeader, out var mixerBody);
+        _togglesCard = CreateCard(string.Empty, out _togglesCardHeader, out var togglesBody);
+        _vuCard = CreateCard(string.Empty, out _vuCardHeader, out var vuBody);
+        _deviceCard = CreateCard(string.Empty, out _deviceCardHeader, out var deviceBody);
 
         // 1. Device Card
-        _virtualCableBadge = CreateStatusPill("Standart Çıkış");
-        _outputDeviceLookup = CreateLookupEdit("Çıkış / Sanal Kablo seç...");
-        _inputDeviceLookup = CreateLookupEdit("Mikrofon girişi seç...");
+        _virtualCableBadge = CreateStatusPill(string.Empty);
+        _outputDeviceLookup = CreateLookupEdit(string.Empty);
+        _inputDeviceLookup = CreateLookupEdit(string.Empty);
         _monitorToggle = new ToggleSwitch
         {
             Dock = DockStyle.Right,
             Width = 98
         };
-        _monitorToggle.Properties.OnText = "Açık";
-        _monitorToggle.Properties.OffText = "Kapalı";
         _monitorToggle.Toggled += OnMonitorToggled;
 
         _outputDeviceLookup.EditValueChanged += OnOutputDeviceChanged;
         _inputDeviceLookup.EditValueChanged += OnInputDeviceChanged;
 
         var monitorRow = CreateSurfacePanel(28, new Padding(0, 2, 0, 0));
-        var monitorLbl = CreateFieldLabel("Canlı Monitör (Mic → Çıkış)");
-        monitorLbl.Dock = DockStyle.Fill;
-        monitorRow.Controls.Add(monitorLbl);
+        _monitorLabel = CreateFieldLabel(string.Empty);
+        _monitorLabel.Dock = DockStyle.Fill;
+        monitorRow.Controls.Add(_monitorLabel);
         monitorRow.Controls.Add(_monitorToggle);
 
         var badgeWrap = CreateSurfacePanel(26, new Padding(0, 3, 0, 0));
@@ -163,13 +181,13 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
 
         deviceBody.Controls.Add(badgeWrap);
         deviceBody.Controls.Add(monitorRow);
-        deviceBody.Controls.Add(WrapField("Giriş Mikrofonu", _inputDeviceLookup));
-        deviceBody.Controls.Add(WrapField("Çıkış Cihazı / Sanal Kablo", _outputDeviceLookup));
+        deviceBody.Controls.Add(WrapField(string.Empty, _inputDeviceLookup, out _inputDeviceLabel));
+        deviceBody.Controls.Add(WrapField(string.Empty, _outputDeviceLookup, out _outputDeviceLabel));
 
         // 2. VU Meter Card
-        _inputVuMeter = new StudioVuMeterControl { Dock = DockStyle.Top, Height = 36, MinimumSize = new Size(160, 34), LabelText = "MİKROFON GİRİŞİ" };
-        _outputVuMeter = new StudioVuMeterControl { Dock = DockStyle.Top, Height = 36, MinimumSize = new Size(160, 34), LabelText = "ANA ÇIKIŞ / SANAL KABLO" };
-        _duckingActiveBadge = CreateStatusPill("DUCKING HAZIR");
+        _inputVuMeter = new StudioVuMeterControl { Dock = DockStyle.Top, Height = 36, MinimumSize = new Size(160, 34) };
+        _outputVuMeter = new StudioVuMeterControl { Dock = DockStyle.Top, Height = 36, MinimumSize = new Size(160, 34) };
+        _duckingActiveBadge = CreateStatusPill(string.Empty);
 
         var vuSpacer = CreateSurfacePanel(4);
         var duckWrap = CreateSurfacePanel(24, new Padding(0, 2, 0, 0));
@@ -198,7 +216,6 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         _micMuteButton = new SimpleButton
         {
             Dock = DockStyle.Fill,
-            Text = "Mikrofon\nAÇIK",
             Margin = new Padding(0, 0, 4, 0),
             ImageOptions =
             {
@@ -214,7 +231,6 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         _effectsToggleButton = new SimpleButton
         {
             Dock = DockStyle.Fill,
-            Text = "Efektler\nAKTİF",
             Margin = new Padding(4, 0, 0, 0),
             ImageOptions =
             {
@@ -230,41 +246,42 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         _togglesGrid.Controls.Add(_micMuteButton, 0, 0);
         _togglesGrid.Controls.Add(_effectsToggleButton, 1, 0);
 
-        _micUnmuteSoundLookup = CreateLookupEdit("(Ses Yok)");
+        _micUnmuteSoundLookup = CreateLookupEdit(string.Empty);
         _micUnmuteSoundLookup.EditValueChanged += OnMicCueSoundChanged;
 
-        _micMuteSoundLookup = CreateLookupEdit("(Ses Yok)");
+        _micMuteSoundLookup = CreateLookupEdit(string.Empty);
         _micMuteSoundLookup.EditValueChanged += OnMicCueSoundChanged;
 
         var cueHeaderPanel = CreateSurfacePanel(20, new Padding(0, 6, 0, 0));
-        var cueSubHeader = new LabelControl
+        _cueSubHeader = new LabelControl
         {
-            Text = "MİKROFON AÇ / KAPA SESİ",
             Dock = DockStyle.Fill,
             AutoSizeMode = LabelAutoSizeMode.None
         };
-        cueSubHeader.Appearance.Font = new Font("Segoe UI Semibold", 7.25f, FontStyle.Bold);
-        cueSubHeader.Appearance.Options.UseFont = true;
-        _sectionHeaders.Add(cueSubHeader);
-        cueHeaderPanel.Controls.Add(cueSubHeader);
+        _cueSubHeader.Appearance.Font = new Font("Segoe UI Semibold", 7.25f, FontStyle.Bold);
+        _cueSubHeader.Appearance.TextOptions.HotkeyPrefix = HKeyPrefix.None;
+        _cueSubHeader.Appearance.Options.UseFont = true;
+        _cueSubHeader.Appearance.Options.UseTextOptions = true;
+        _sectionHeaders.Add(_cueSubHeader);
+        cueHeaderPanel.Controls.Add(_cueSubHeader);
 
         // Add bottom-to-top for Dock.Top
-        togglesBody.Controls.Add(WrapField("Kapanış Sesi (Mute)", _micMuteSoundLookup));
-        togglesBody.Controls.Add(WrapField("Açılış Sesi (Unmute)", _micUnmuteSoundLookup));
+        togglesBody.Controls.Add(WrapField(string.Empty, _micMuteSoundLookup, out _cueMuteLabel));
+        togglesBody.Controls.Add(WrapField(string.Empty, _micUnmuteSoundLookup, out _cueUnmuteLabel));
         togglesBody.Controls.Add(cueHeaderPanel);
         togglesBody.Controls.Add(_togglesGrid);
 
         // 4. Mixer & Voice Preset Card
-        _presetLookup = CreateLookupEdit("Ses profili seç...");
+        _presetLookup = CreateLookupEdit(string.Empty);
         _presetLookup.EditValueChanged += OnPresetLookupChanged;
 
-        var masterRow = CreateSliderRow("Ana Ses (Master)", 0, 100, 100, out _masterVolumeSlider, out _masterVolumeValue);
-        var micGainRow = CreateSliderRow("Mikrofon Kazancı", 0, 200, 100, out _micGainSlider, out _micGainValue);
-        var duckingRow = CreateSliderRow("Ducking Bastırma", 0, 100, 65, out _duckingSlider, out _duckingValue);
-        var eqLowRow = CreateSliderRow("EQ Bas (Low)", -12, 12, 0, out _eqLowSlider, out _eqLowValue);
-        var eqMidRow = CreateSliderRow("EQ Orta (Mid)", -12, 12, 0, out _eqMidSlider, out _eqMidValue);
-        var eqHighRow = CreateSliderRow("EQ Tiz (High)", -12, 12, 0, out _eqHighSlider, out _eqHighValue);
-        var gateRow = CreateSliderRow("Noise Gate Eşiği", -80, -10, -48, out _gateSlider, out _gateValue);
+        var masterRow = CreateSliderRow(string.Empty, 0, 100, 100, out _masterVolumeLabel, out _masterVolumeSlider, out _masterVolumeValue);
+        var micGainRow = CreateSliderRow(string.Empty, 0, 200, 100, out _micGainLabel, out _micGainSlider, out _micGainValue);
+        var duckingRow = CreateSliderRow(string.Empty, 0, 100, 65, out _duckingLabel, out _duckingSlider, out _duckingValue);
+        var eqLowRow = CreateSliderRow(string.Empty, -12, 12, 0, out _eqLowLabel, out _eqLowSlider, out _eqLowValue);
+        var eqMidRow = CreateSliderRow(string.Empty, -12, 12, 0, out _eqMidLabel, out _eqMidSlider, out _eqMidValue);
+        var eqHighRow = CreateSliderRow(string.Empty, -12, 12, 0, out _eqHighLabel, out _eqHighSlider, out _eqHighValue);
+        var gateRow = CreateSliderRow(string.Empty, -80, -10, -48, out _gateLabel, out _gateSlider, out _gateValue);
 
         _masterVolumeSlider.EditValueChanged += (_, _) => OnMixerSlidersChanged();
         _micGainSlider.EditValueChanged += (_, _) => OnMixerSlidersChanged();
@@ -281,7 +298,7 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         mixerBody.Controls.Add(duckingRow);
         mixerBody.Controls.Add(micGainRow);
         mixerBody.Controls.Add(masterRow);
-        mixerBody.Controls.Add(WrapField("Aktif Ses Profili (DSP)", _presetLookup));
+        mixerBody.Controls.Add(WrapField(string.Empty, _presetLookup, out _presetLabel));
 
         // Stack cards top-to-bottom (remember Dock.Top stacks reverse order)
         _scrollContainer.Controls.Add(_mixerCard);
@@ -296,6 +313,7 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
 
         LoadDevices();
         SyncFromEngine();
+        ApplyLanguage();
         ApplyTheme(_palette);
     }
 
@@ -313,40 +331,45 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         try
         {
             _tracks = await _trackService.GetAllAsync();
-            var items = new List<TrackCueChoiceItem>(_tracks.Count + 1)
-            {
-                new(0, "(Ses Yok)")
-            };
-
-            foreach (var t in _tracks.OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase))
-            {
-                items.Add(new TrackCueChoiceItem(t.Id, t.Title));
-            }
-
-            _isUpdatingUi = true;
-            try
-            {
-                BindLookup(_micUnmuteSoundLookup, items, "Açılış Sesi");
-                BindLookup(_micMuteSoundLookup, items, "Kapanış Sesi");
-
-                var unmuteId = _preferences.MicUnmuteTrackId.HasValue && items.Any(i => i.Id == _preferences.MicUnmuteTrackId.Value)
-                    ? _preferences.MicUnmuteTrackId.Value
-                    : 0;
-                var muteId = _preferences.MicMuteTrackId.HasValue && items.Any(i => i.Id == _preferences.MicMuteTrackId.Value)
-                    ? _preferences.MicMuteTrackId.Value
-                    : 0;
-
-                _micUnmuteSoundLookup.EditValue = unmuteId;
-                _micMuteSoundLookup.EditValue = muteId;
-            }
-            finally
-            {
-                _isUpdatingUi = false;
-            }
+            BindMicCueLookups();
         }
         catch (Exception ex)
         {
             _notifications.ShowWarning("Mikrofon Ses Listesi", ex.Message);
+        }
+    }
+
+    private void BindMicCueLookups()
+    {
+        var items = new List<TrackCueChoiceItem>(_tracks.Count + 1)
+        {
+            new(0, StudioLocalizationManager.T("common.none_sound"))
+        };
+
+        foreach (var t in _tracks.OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase))
+        {
+            items.Add(new TrackCueChoiceItem(t.Id, t.Title));
+        }
+
+        _isUpdatingUi = true;
+        try
+        {
+            BindLookup(_micUnmuteSoundLookup, items, StudioLocalizationManager.T("mixer.cue_unmute"));
+            BindLookup(_micMuteSoundLookup, items, StudioLocalizationManager.T("mixer.cue_mute"));
+
+            var unmuteId = _preferences.MicUnmuteTrackId.HasValue && items.Any(i => i.Id == _preferences.MicUnmuteTrackId.Value)
+                ? _preferences.MicUnmuteTrackId.Value
+                : 0;
+            var muteId = _preferences.MicMuteTrackId.HasValue && items.Any(i => i.Id == _preferences.MicMuteTrackId.Value)
+                ? _preferences.MicMuteTrackId.Value
+                : 0;
+
+            _micUnmuteSoundLookup.EditValue = unmuteId;
+            _micMuteSoundLookup.EditValue = muteId;
+        }
+        finally
+        {
+            _isUpdatingUi = false;
         }
     }
 
@@ -508,6 +531,48 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         {
             _isUpdatingUi = false;
         }
+    }
+
+    public void ApplyLanguage()
+    {
+        _deviceCardHeader.Text = StudioLocalizationManager.T("mixer.section.devices");
+        _vuCardHeader.Text = StudioLocalizationManager.T("mixer.section.vu");
+        _togglesCardHeader.Text = StudioLocalizationManager.T("mixer.section.quick_controls");
+        _cueSubHeader.Text = StudioLocalizationManager.T("mixer.section.mic_cues");
+        _mixerCardHeader.Text = StudioLocalizationManager.T("mixer.section.voice_mixer");
+
+        _outputDeviceLabel.Text = StudioLocalizationManager.T("mixer.output_device");
+        _inputDeviceLabel.Text = StudioLocalizationManager.T("mixer.input_device");
+        _monitorLabel.Text = StudioLocalizationManager.T("mixer.live_monitor");
+
+        _outputDeviceLookup.Properties.NullText = StudioLocalizationManager.T("mixer.output_placeholder");
+        _inputDeviceLookup.Properties.NullText = StudioLocalizationManager.T("mixer.input_placeholder");
+        _monitorToggle.Properties.OnText = StudioLocalizationManager.T("common.on");
+        _monitorToggle.Properties.OffText = StudioLocalizationManager.T("common.off");
+
+        _inputVuMeter.LabelText = StudioLocalizationManager.T("mixer.vu_input");
+        _outputVuMeter.LabelText = StudioLocalizationManager.T("mixer.vu_output");
+
+        _cueUnmuteLabel.Text = StudioLocalizationManager.T("mixer.cue_unmute");
+        _cueMuteLabel.Text = StudioLocalizationManager.T("mixer.cue_mute");
+        _micUnmuteSoundLookup.Properties.NullText = StudioLocalizationManager.T("common.none_sound");
+        _micMuteSoundLookup.Properties.NullText = StudioLocalizationManager.T("common.none_sound");
+
+        _presetLabel.Text = StudioLocalizationManager.T("mixer.active_profile");
+        _presetLookup.Properties.NullText = StudioLocalizationManager.T("mixer.profile_placeholder");
+
+        _masterVolumeLabel.Text = StudioLocalizationManager.T("mixer.master_volume");
+        _micGainLabel.Text = StudioLocalizationManager.T("mixer.mic_gain");
+        _duckingLabel.Text = StudioLocalizationManager.T("mixer.ducking_amount");
+        _eqLowLabel.Text = StudioLocalizationManager.T("mixer.eq_low");
+        _eqMidLabel.Text = StudioLocalizationManager.T("mixer.eq_mid");
+        _eqHighLabel.Text = StudioLocalizationManager.T("mixer.eq_high");
+        _gateLabel.Text = StudioLocalizationManager.T("mixer.noise_gate");
+
+        BindMicCueLookups();
+        UpdateVirtualCableBadge();
+        UpdateDuckingBadge(_lastDuckingActive);
+        SyncToggleButtons();
     }
 
     public void ApplyTheme(StudioPalette palette)
@@ -796,7 +861,9 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
     private void UpdateVirtualCableBadge()
     {
         var active = _audioEngine.IsVirtualCableActive;
-        _virtualCableBadge.Text = active ? "● SANAL KABLO AKTİF" : "● STANDART ÇIKIŞ";
+        _virtualCableBadge.Text = active
+            ? StudioLocalizationManager.T("mixer.cable_active")
+            : StudioLocalizationManager.T("mixer.cable_standard");
         var tint = active ? _palette.Accent : _palette.Secondary;
         var bg = active ? _palette.AccentSurfaceTint(0.18) : _palette.Surface2;
         var border = active
@@ -807,7 +874,10 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
 
     private void UpdateDuckingBadge(bool isDucking)
     {
-        _duckingActiveBadge.Text = isDucking ? "● DUCKING AKTİF (-MİK)" : "○ DUCKING BEKLEMEDE";
+        _lastDuckingActive = isDucking;
+        _duckingActiveBadge.Text = isDucking
+            ? StudioLocalizationManager.T("mixer.ducking_active")
+            : StudioLocalizationManager.T("mixer.ducking_idle");
         var fg = isDucking ? _palette.Amber : _palette.Muted;
         var bg = isDucking
             ? StudioPaletteTokens.Blend(_palette.Amber, _palette.Surface2, 0.22)
@@ -821,7 +891,9 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
     private void SyncToggleButtons()
     {
         var muted = _audioEngine.IsMicMuted;
-        _micMuteButton.Text = muted ? "Mikrofon\nSESSİZ" : "Mikrofon\nAÇIK";
+        _micMuteButton.Text = muted
+            ? StudioLocalizationManager.TM("mixer.btn_mic_muted")
+            : StudioLocalizationManager.TM("mixer.btn_mic_on");
         StudioThemeManager.StyleButton(_micMuteButton, _palette);
 
         var micBg = muted
@@ -834,7 +906,9 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         ApplyTactileButtonColors(_micMuteButton, micBg, micFg, micBorder);
 
         var fxOn = _audioEngine.AreEffectsEnabled;
-        _effectsToggleButton.Text = fxOn ? "Efektler\nAKTİF" : "Efektler\nBYPASS";
+        _effectsToggleButton.Text = fxOn
+            ? StudioLocalizationManager.TM("mixer.btn_fx_active")
+            : StudioLocalizationManager.TM("mixer.btn_fx_bypass");
         StudioThemeManager.StyleButton(_effectsToggleButton, _palette);
 
         var fxBg = fxOn ? _palette.AccentSurfaceTint(0.22) : _palette.Surface2;
@@ -906,7 +980,7 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         }
     }
 
-    private PanelControl CreateCard(string title, out Panel body)
+    private PanelControl CreateCard(string title, out LabelControl headerLabel, out Panel body)
     {
         var card = new PanelControl
         {
@@ -916,16 +990,18 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
             Padding = new Padding(12, 10, 12, 12)
         };
 
-        var header = new LabelControl
+        headerLabel = new LabelControl
         {
             Text = title,
             Dock = DockStyle.Top,
             AutoSizeMode = LabelAutoSizeMode.Vertical,
             Padding = new Padding(0, 0, 0, 6)
         };
-        header.Appearance.Font = new Font("Segoe UI Semibold", 7.5f, FontStyle.Bold);
-        header.Appearance.Options.UseFont = true;
-        _sectionHeaders.Add(header);
+        headerLabel.Appearance.Font = new Font("Segoe UI Semibold", 7.5f, FontStyle.Bold);
+        headerLabel.Appearance.TextOptions.HotkeyPrefix = HKeyPrefix.None;
+        headerLabel.Appearance.Options.UseFont = true;
+        headerLabel.Appearance.Options.UseTextOptions = true;
+        _sectionHeaders.Add(headerLabel);
 
         body = new Panel
         {
@@ -936,7 +1012,7 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         _surfacePanels.Add(body);
 
         card.Controls.Add(body);
-        card.Controls.Add(header);
+        card.Controls.Add(headerLabel);
         return card;
     }
 
@@ -974,15 +1050,15 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         return lookup;
     }
 
-    private Panel WrapField(string labelText, Control editor)
+    private Panel WrapField(string labelText, Control editor, out LabelControl label)
     {
         var container = CreateSurfacePanel(40, new Padding(0, 1, 0, 2));
-        var lbl = CreateFieldLabel(labelText);
-        lbl.Dock = DockStyle.Top;
-        lbl.Height = 14;
+        label = CreateFieldLabel(labelText);
+        label.Dock = DockStyle.Top;
+        label.Height = 14;
 
         container.Controls.Add(editor);
-        container.Controls.Add(lbl);
+        container.Controls.Add(label);
         return container;
     }
 
@@ -994,7 +1070,9 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
             AutoSizeMode = LabelAutoSizeMode.None
         };
         lbl.Appearance.Font = new Font("Segoe UI", 8f);
+        lbl.Appearance.TextOptions.HotkeyPrefix = HKeyPrefix.None;
         lbl.Appearance.Options.UseFont = true;
+        lbl.Appearance.Options.UseTextOptions = true;
         _fieldLabels.Add(lbl);
         return lbl;
     }
@@ -1008,7 +1086,9 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
             Padding = new Padding(10, 3, 10, 3)
         };
         pill.Appearance.Font = new Font("Consolas", 7.5f, FontStyle.Bold);
+        pill.Appearance.TextOptions.HotkeyPrefix = HKeyPrefix.None;
         pill.Appearance.Options.UseFont = true;
+        pill.Appearance.Options.UseTextOptions = true;
         return pill;
     }
 
@@ -1017,14 +1097,15 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         int min,
         int max,
         int initial,
+        out LabelControl captionLabel,
         out TrackBarControl slider,
         out LabelControl valueLabel)
     {
-        var panel = CreateSurfacePanel(34, new Padding(0, 1, 0, 0));
-        var topRow = CreateSurfacePanel(15);
+        var panel = CreateSurfacePanel(48, new Padding(0, 2, 0, 4));
+        var topRow = CreateSurfacePanel(16);
 
-        var lbl = CreateFieldLabel(caption);
-        lbl.Dock = DockStyle.Fill;
+        captionLabel = CreateFieldLabel(caption);
+        captionLabel.Dock = DockStyle.Fill;
 
         valueLabel = new LabelControl
         {
@@ -1039,13 +1120,13 @@ public sealed class LiveMixerPanelControl : XtraUserControl, IStudioThemeAware
         valueLabel.Appearance.Options.UseTextOptions = true;
         _valueLabels.Add(valueLabel);
 
-        topRow.Controls.Add(lbl);
+        topRow.Controls.Add(captionLabel);
         topRow.Controls.Add(valueLabel);
 
         slider = new TrackBarControl
         {
             Dock = DockStyle.Top,
-            Height = 20
+            Height = 26
         };
         slider.Properties.Minimum = min;
         slider.Properties.Maximum = max;

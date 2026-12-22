@@ -20,16 +20,17 @@ using MicBridge.Core.Exceptions;
 using MicBridge.Core.Interfaces;
 using MicBridge.Core.Theme;
 using MicBridge.UI.Dialogs;
+using MicBridge.UI.Localization;
 using MicBridge.UI.Theme;
 
 namespace MicBridge.UI.Controls;
 
 /// <summary>
 /// DevExpress GridControl-powered audio library manager with live FindPanel search,
-/// category grouping, inline preview playback, Excel/PDF export, right-click actions,
+/// category grouping, inline preview playback, right-click actions,
 /// and drag-and-drop source support into Soundboard slots.
 /// </summary>
-public class LibraryGridControl : XtraUserControl, IStudioThemeAware
+public class LibraryGridControl : XtraUserControl, IStudioThemeAware, IStudioLanguageAware
 {
     private readonly IAudioTrackService _trackService;
     private readonly ICategoryService _categoryService;
@@ -46,10 +47,17 @@ public class LibraryGridControl : XtraUserControl, IStudioThemeAware
     private SimpleButton _btnEdit = null!;
     private SimpleButton _btnDelete = null!;
     private SimpleButton _btnCategories = null!;
-    private SimpleButton _btnExcel = null!;
-    private SimpleButton _btnPdf = null!;
     private LabelControl _hintLabel = null!;
     private RepositoryItemButtonEdit _playButtonEditor = null!;
+
+    private GridColumn _colPlay = null!;
+    private GridColumn _colTitle = null!;
+    private GridColumn _colCategory = null!;
+    private GridColumn _colDuration = null!;
+    private GridColumn _colFormat = null!;
+    private GridColumn _colTags = null!;
+    private GridColumn _colPlays = null!;
+    private GridColumn _colSize = null!;
 
     private GridHitInfo? _dragDownHitInfo;
 
@@ -73,6 +81,7 @@ public class LibraryGridControl : XtraUserControl, IStudioThemeAware
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
 
         BuildLayout();
+        ApplyLanguage();
         ApplyTheme(StudioThemeManager.CurrentPalette);
     }
 
@@ -109,37 +118,19 @@ public class LibraryGridControl : XtraUserControl, IStudioThemeAware
         _btnCategories = CreateToolbarButton("Kategoriler", "settings", 112);
         _btnCategories.Click += async (_, _) => await ShowCategoryManagerAsync();
 
-        _btnExcel = CreateToolbarButton("Excel", "export", 82);
-        _btnExcel.Click += (_, _) => ExportToExcel();
-
-        _btnPdf = CreateToolbarButton("PDF", "report", 76);
-        _btnPdf.Click += (_, _) => ExportToPdf();
-
         leftFlow.Controls.AddRange(new Control[]
         {
-            _btnAdd, _btnEdit, _btnDelete, _btnCategories, _btnExcel, _btnPdf
+            _btnAdd, _btnEdit, _btnDelete, _btnCategories
         });
 
         _hintLabel = new LabelControl
         {
-            Dock = DockStyle.Right,
-            AutoSizeMode = LabelAutoSizeMode.None,
-            Width = 260,
-            Text = "İpucu: Sesi Soundboard slotuna sürükleyip bırakabilirsiniz",
-            Appearance =
-            {
-                Font = new Font("Segoe UI", 8.25f, FontStyle.Italic),
-                TextOptions =
-                {
-                    HAlignment = HorzAlignment.Far,
-                    VAlignment = VertAlignment.Center,
-                    WordWrap = WordWrap.Wrap
-                }
-            }
+            Visible = false,
+            Width = 0
         };
 
-        _toolbarPanel.Controls.Add(_hintLabel);
         _toolbarPanel.Controls.Add(leftFlow);
+        _toolbarPanel.SizeChanged += (_, _) => FitLibraryActions();
 
         // Spacer
         var spacer = new Panel { Dock = DockStyle.Top, Height = 10, BackColor = Color.Transparent };
@@ -171,8 +162,7 @@ public class LibraryGridControl : XtraUserControl, IStudioThemeAware
         v.OptionsBehavior.Editable = true;
         v.OptionsBehavior.ReadOnly = false;
         v.OptionsSelection.EnableAppearanceFocusedCell = false;
-        v.OptionsView.ShowGroupPanel = true;
-        v.GroupPanelText = "Kategoriye göre gruplamak için sütun başlığını buraya sürükleyin";
+        v.OptionsView.ShowGroupPanel = false;
         v.OptionsView.ShowButtonMode = ShowButtonModeEnum.ShowAlways;
 
         // Always-visible live FindPanel
@@ -184,46 +174,46 @@ public class LibraryGridControl : XtraUserControl, IStudioThemeAware
 
         v.Columns.Clear();
 
-        var colPlay = new GridColumn
+        _colPlay = new GridColumn
         {
             FieldName = nameof(TrackRowViewModel.PlayAction),
-            Caption = "Dinle",
+            Caption = StudioLocalizationManager.T("library.col.play"),
             Visible = true,
             VisibleIndex = 0,
             Width = 54,
             MaxWidth = 60,
             ColumnEdit = _playButtonEditor
         };
-        colPlay.OptionsColumn.AllowEdit = true;
-        colPlay.OptionsColumn.AllowSort = DefaultBoolean.False;
-        colPlay.OptionsColumn.AllowGroup = DefaultBoolean.False;
-        colPlay.OptionsFilter.AllowFilter = false;
+        _colPlay.OptionsColumn.AllowEdit = true;
+        _colPlay.OptionsColumn.AllowSort = DefaultBoolean.False;
+        _colPlay.OptionsColumn.AllowGroup = DefaultBoolean.False;
+        _colPlay.OptionsFilter.AllowFilter = false;
 
-        var colTitle = CreateReadOnlyColumn(nameof(TrackRowViewModel.Title), "Başlık", 1, 220);
-        var colCategory = CreateReadOnlyColumn(nameof(TrackRowViewModel.CategoryName), "Kategori", 2, 130);
-        var colDuration = CreateReadOnlyColumn(nameof(TrackRowViewModel.DurationFormatted), "Süre", 3, 72);
-        colDuration.AppearanceCell.TextOptions.HAlignment = HorzAlignment.Center;
-        colDuration.AppearanceCell.Options.UseTextOptions = true;
+        _colTitle = CreateReadOnlyColumn(nameof(TrackRowViewModel.Title), StudioLocalizationManager.T("library.col.title"), 1, 220);
+        _colCategory = CreateReadOnlyColumn(nameof(TrackRowViewModel.CategoryName), StudioLocalizationManager.T("library.col.category"), 2, 130);
+        _colDuration = CreateReadOnlyColumn(nameof(TrackRowViewModel.DurationFormatted), StudioLocalizationManager.T("library.col.duration"), 3, 72);
+        _colDuration.AppearanceCell.TextOptions.HAlignment = HorzAlignment.Center;
+        _colDuration.AppearanceCell.Options.UseTextOptions = true;
 
-        var colFormat = CreateReadOnlyColumn(nameof(TrackRowViewModel.Format), "Format", 4, 68);
-        colFormat.AppearanceCell.TextOptions.HAlignment = HorzAlignment.Center;
-        colFormat.AppearanceCell.Options.UseTextOptions = true;
+        _colFormat = CreateReadOnlyColumn(nameof(TrackRowViewModel.Format), StudioLocalizationManager.T("library.col.format"), 4, 68);
+        _colFormat.AppearanceCell.TextOptions.HAlignment = HorzAlignment.Center;
+        _colFormat.AppearanceCell.Options.UseTextOptions = true;
 
-        var colTags = CreateReadOnlyColumn(nameof(TrackRowViewModel.TagsFormatted), "Etiketler", 5, 220);
+        _colTags = CreateReadOnlyColumn(nameof(TrackRowViewModel.TagsFormatted), StudioLocalizationManager.T("library.col.tags"), 5, 220);
 
-        var colPlays = CreateReadOnlyColumn(nameof(TrackRowViewModel.PlayCount), "Çalma", 6, 72);
-        colPlays.AppearanceCell.TextOptions.HAlignment = HorzAlignment.Far;
-        colPlays.AppearanceCell.Options.UseTextOptions = true;
+        _colPlays = CreateReadOnlyColumn(nameof(TrackRowViewModel.PlayCount), StudioLocalizationManager.T("library.col.plays"), 6, 72);
+        _colPlays.AppearanceCell.TextOptions.HAlignment = HorzAlignment.Far;
+        _colPlays.AppearanceCell.Options.UseTextOptions = true;
 
-        var colSize = CreateReadOnlyColumn(nameof(TrackRowViewModel.FileSizeKb), "Boyut (KB)", 7, 88);
-        colSize.DisplayFormat.FormatType = FormatType.Numeric;
-        colSize.DisplayFormat.FormatString = "N1";
-        colSize.AppearanceCell.TextOptions.HAlignment = HorzAlignment.Far;
-        colSize.AppearanceCell.Options.UseTextOptions = true;
+        _colSize = CreateReadOnlyColumn(nameof(TrackRowViewModel.FileSizeKb), StudioLocalizationManager.T("library.col.size"), 7, 88);
+        _colSize.DisplayFormat.FormatType = FormatType.Numeric;
+        _colSize.DisplayFormat.FormatString = "N1";
+        _colSize.AppearanceCell.TextOptions.HAlignment = HorzAlignment.Far;
+        _colSize.AppearanceCell.Options.UseTextOptions = true;
 
         v.Columns.AddRange(new[]
         {
-            colPlay, colTitle, colCategory, colDuration, colFormat, colTags, colPlays, colSize
+            _colPlay, _colTitle, _colCategory, _colDuration, _colFormat, _colTags, _colPlays, _colSize
         });
 
         v.RowCellStyle += OnRowCellStyle;
@@ -253,6 +243,8 @@ public class LibraryGridControl : XtraUserControl, IStudioThemeAware
         var btn = new SimpleButton
         {
             Text = text,
+            AccessibleName = text,
+            ToolTip = text,
             Width = width,
             Height = 36,
             Margin = new Padding(0, 0, 6, 0),
@@ -281,56 +273,6 @@ public class LibraryGridControl : XtraUserControl, IStudioThemeAware
         catch (Exception ex)
         {
             _notifications.ShowError("Kütüphane Yüklenemedi", ex.Message);
-        }
-    }
-
-    public void ExportToExcel()
-    {
-        using var dialog = new SaveFileDialog
-        {
-            Title = "Ses Kütüphanesini Excel Olarak Dışa Aktar",
-            Filter = "Excel Dosyası (*.xlsx)|*.xlsx",
-            FileName = $"MicBridge_Kutuphane_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"
-        };
-
-        if (dialog.ShowDialog(this) != DialogResult.OK)
-        {
-            return;
-        }
-
-        try
-        {
-            TracksGridView.ExportToXlsx(dialog.FileName);
-            _notifications.ShowSuccess("Excel Dışa Aktarıldı", $"Kütüphane kaydedildi: {dialog.FileName}");
-        }
-        catch (Exception ex)
-        {
-            _notifications.ShowError("Excel Dışa Aktarma Hatası", ex.Message);
-        }
-    }
-
-    public void ExportToPdf()
-    {
-        using var dialog = new SaveFileDialog
-        {
-            Title = "Ses Kütüphanesini PDF Olarak Dışa Aktar",
-            Filter = "PDF Dosyası (*.pdf)|*.pdf",
-            FileName = $"MicBridge_Kutuphane_{DateTime.Now:yyyyMMdd_HHmm}.pdf"
-        };
-
-        if (dialog.ShowDialog(this) != DialogResult.OK)
-        {
-            return;
-        }
-
-        try
-        {
-            TracksGridView.ExportToPdf(dialog.FileName);
-            _notifications.ShowSuccess("PDF Dışa Aktarıldı", $"Kütüphane kaydedildi: {dialog.FileName}");
-        }
-        catch (Exception ex)
-        {
-            _notifications.ShowError("PDF Dışa Aktarma Hatası", ex.Message);
         }
     }
 
@@ -542,16 +484,16 @@ public class LibraryGridControl : XtraUserControl, IStudioThemeAware
         e.Menu ??= new DevExpress.XtraGrid.Menu.GridViewMenu(TracksGridView);
         e.Menu.Items.Clear();
 
-        var itemPreview = new DXMenuItem("Ön Dinle", async (_, _) => await TogglePreviewSelectedTrackAsync());
+        var itemPreview = new DXMenuItem(StudioLocalizationManager.TM("library.menu.preview"), async (_, _) => await TogglePreviewSelectedTrackAsync());
         itemPreview.ImageOptions.SvgImage = StudioSvgIcons.Get("play", _palette.Accent);
 
-        var itemAssign = new DXMenuItem("Slota Ata...", (_, _) => TrackAssignToSlotRequested?.Invoke(this, track));
+        var itemAssign = new DXMenuItem(StudioLocalizationManager.TM("library.menu.assign"), (_, _) => TrackAssignToSlotRequested?.Invoke(this, track));
         itemAssign.ImageOptions.SvgImage = StudioSvgIcons.Get("soundboard", _palette.Accent);
 
-        var itemEdit = new DXMenuItem("Düzenle", async (_, _) => await EditSelectedTrackAsync());
+        var itemEdit = new DXMenuItem(StudioLocalizationManager.TM("library.btn.edit"), async (_, _) => await EditSelectedTrackAsync());
         itemEdit.ImageOptions.SvgImage = StudioSvgIcons.Get("edit", _palette.Text);
 
-        var itemDelete = new DXMenuItem("Sil", async (_, _) => await DeleteSelectedTrackAsync())
+        var itemDelete = new DXMenuItem(StudioLocalizationManager.TM("library.btn.delete"), async (_, _) => await DeleteSelectedTrackAsync())
         {
             BeginGroup = true
         };
@@ -610,6 +552,43 @@ public class LibraryGridControl : XtraUserControl, IStudioThemeAware
         _playButtonEditor.Buttons[0].ImageOptions.SvgImageSize = new Size(14, 14);
     }
 
+    public void ApplyLanguage()
+    {
+        UpdateToolbarButton(_btnAdd, StudioLocalizationManager.T("library.btn.add"), minWidth: 112);
+        UpdateToolbarButton(_btnEdit, StudioLocalizationManager.T("library.btn.edit"), minWidth: 82);
+        UpdateToolbarButton(_btnDelete, StudioLocalizationManager.T("library.btn.delete"), minWidth: 74);
+        UpdateToolbarButton(_btnCategories, StudioLocalizationManager.T("library.btn.categories"), minWidth: 98);
+
+        FitLibraryActions();
+        _hintLabel.Text = StudioLocalizationManager.T("library.hint");
+
+        TracksGridView.GroupPanelText = StudioLocalizationManager.T("library.group_panel");
+        TracksGridView.OptionsFind.FindNullPrompt = StudioLocalizationManager.T("library.search_placeholder");
+
+        _colPlay.Caption = StudioLocalizationManager.T("library.col.play");
+        _colTitle.Caption = StudioLocalizationManager.T("library.col.title");
+        _colCategory.Caption = StudioLocalizationManager.T("library.col.category");
+        _colDuration.Caption = StudioLocalizationManager.T("library.col.duration");
+        _colFormat.Caption = StudioLocalizationManager.T("library.col.format");
+        _colTags.Caption = StudioLocalizationManager.T("library.col.tags");
+        _colPlays.Caption = StudioLocalizationManager.T("library.col.plays");
+        _colSize.Caption = StudioLocalizationManager.T("library.col.size");
+
+        _playButtonEditor.Buttons[0].ToolTip = StudioLocalizationManager.T("library.preview_tooltip");
+        TracksGridView.Invalidate();
+    }
+
+    private void FitLibraryActions() =>
+        StudioThemeManager.FitActions(_toolbarPanel, _btnAdd, _btnEdit, _btnDelete, _btnCategories);
+
+    private static void UpdateToolbarButton(SimpleButton button, string rawText, int minWidth)
+    {
+        button.ToolTip = button.AccessibleName = rawText;
+        button.Text = StudioLocalizationManager.EscapeMnemonic(rawText);
+        var measured = TextRenderer.MeasureText(rawText, button.Appearance.Font).Width + 44;
+        button.Width = Math.Max(minWidth, Math.Min(175, measured));
+    }
+
     public void ApplyTheme(StudioPalette palette)
     {
         _palette = palette ?? StudioThemeManager.CurrentPalette;
@@ -624,8 +603,6 @@ public class LibraryGridControl : XtraUserControl, IStudioThemeAware
         StudioThemeManager.StyleButton(_btnEdit, _palette);
         StudioThemeManager.StyleButton(_btnDelete, _palette, isDanger: true);
         StudioThemeManager.StyleButton(_btnCategories, _palette);
-        StudioThemeManager.StyleButton(_btnExcel, _palette);
-        StudioThemeManager.StyleButton(_btnPdf, _palette);
 
         var primaryIconColor = StudioPaletteTokens.RelativeLuminance(_palette.Accent) > 0.55
             ? Color.FromArgb(16, 16, 20)
@@ -634,8 +611,6 @@ public class LibraryGridControl : XtraUserControl, IStudioThemeAware
         _btnEdit.ImageOptions.SvgImage = StudioSvgIcons.Get("edit", _palette.Text);
         _btnDelete.ImageOptions.SvgImage = StudioSvgIcons.Get("delete", Color.White);
         _btnCategories.ImageOptions.SvgImage = StudioSvgIcons.Get("settings", _palette.Text);
-        _btnExcel.ImageOptions.SvgImage = StudioSvgIcons.Get("export", _palette.Accent);
-        _btnPdf.ImageOptions.SvgImage = StudioSvgIcons.Get("report", _palette.Amber);
 
         _hintLabel.Appearance.ForeColor = _palette.Muted;
         _hintLabel.Appearance.Options.UseForeColor = true;

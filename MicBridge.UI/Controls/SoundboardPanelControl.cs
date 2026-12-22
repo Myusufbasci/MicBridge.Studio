@@ -20,21 +20,22 @@ using MicBridge.Core.Enums;
 using MicBridge.Core.Interfaces;
 using MicBridge.Core.Theme;
 using MicBridge.UI.Dialogs;
+using MicBridge.UI.Localization;
 using MicBridge.UI.Theme;
 
 namespace MicBridge.UI.Controls;
 
 /// <summary>
-/// 4x3 Stream Deck-style 12-pad soundboard built on DevExpress GridControl + TileView
-/// using native HTML &amp; CSS templates, right-click PopupMenu, Drag &amp; Drop assignment,
-/// and live playback progress indicators.
+/// 2x6 horizontal card 12-pad soundboard built on DevExpress GridControl + TileView
+/// using native HTML &amp; CSS templates, live 11-bar animated playing waveform,
+/// right-click PopupMenu, Drag &amp; Drop assignment, and smooth playback progress.
 /// </summary>
-public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
+public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware, IStudioLanguageAware
 {
-    private const int GridColumns = 4;
-    private const int GridRows = 3;
-    private const int TileGap = 12;
-    private const int OuterPadding = 14;
+    private const int GridColumns = 2;
+    private const int GridRows = 6;
+    private const int TileGap = 8;
+    private const int OuterPadding = 8;
 
     private readonly ISoundboardService _soundboardService;
     private readonly IAudioTrackService _trackService;
@@ -49,15 +50,18 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
     private int? _selectedSlotNumber;
     private int? _focusedSlotNumber;
     private int? _dragHoverSlotNumber;
+    private bool _isEditMode;
     private readonly Dictionary<string, DevExpress.Utils.Html.HtmlTemplate> _htmlTemplateCache = new(StringComparer.Ordinal);
     private StudioPalette _palette = StudioThemeManager.CurrentPalette;
 
-    // Header UI
+    // 90ms live waveform + progress animation timer (runs ONLY while >= 1 pad is playing)
+    private readonly System.Windows.Forms.Timer _waveTimer;
+    private int _waveTick;
+
+    // Header UI (single-row 42px category filter strip + optional Edit Mode pill)
     private readonly PanelControl _headerPanel;
-    private readonly LabelControl _titleLabel;
-    private readonly LabelControl _favoritesLegendLabel;
+    private readonly LabelControl _editModePill;
     private readonly FlowLayoutPanel _filterFlow;
-    private readonly SimpleButton _panicStopButton;
     private readonly List<SimpleButton> _filterButtons = new();
 
     // Main TileView grid
@@ -75,6 +79,35 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
     private SoundboardPadViewModel? _contextPad;
 
     public int AssignedSlotCount => _pads.Count(p => p.IsAssigned);
+    public bool IsEditMode => _isEditMode;
+
+    public void SetEditMode(bool enabled)
+    {
+        if (_isEditMode == enabled)
+        {
+            return;
+        }
+
+        _isEditMode = enabled;
+        UpdateEditModeVisuals();
+    }
+
+    private void UpdateEditModeVisuals()
+    {
+        _editModePill.Visible = _isEditMode;
+        if (_isEditMode)
+        {
+            _editModePill.Text = StudioLocalizationManager.CurrentCode == "tr"
+                ? "DÜZENLEME MODU"
+                : StudioLocalizationManager.T("ribbon.btn.pad_view").ToUpperInvariant();
+            StudioThemeManager.StylePillLabel(
+                _editModePill,
+                StudioPaletteTokens.Blend(_palette.Amber, _palette.Surface2, 0.24),
+                _palette.Amber,
+                StudioPaletteTokens.Blend(_palette.Amber, _palette.Border, 0.45),
+                StudioShapeTokens.PillCornerRadiusPx);
+        }
+    }
 
     public event EventHandler? SoundboardChanged;
 
@@ -94,88 +127,41 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         Dock = DockStyle.Fill;
         Padding = new Padding(0);
 
-        // 1. Two-row compact header bar (zero overlap at any width)
+        // 1. Sleek single-row 42px category filter strip
         _headerPanel = new PanelControl
         {
             Dock = DockStyle.Top,
-            Height = 88,
+            Height = 42,
             BorderStyle = BorderStyles.NoBorder,
-            Padding = new Padding(14, 8, 14, 6)
+            Padding = new Padding(OuterPadding, 6, OuterPadding, 4)
         };
 
-        var topHeaderRow = new Panel
-        {
-            Dock = DockStyle.Top,
-            Height = 36,
-            Padding = new Padding(0)
-        };
-
-        var leftHeaderStack = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Left,
-            AutoSize = true,
-            WrapContents = false,
-            FlowDirection = FlowDirection.LeftToRight,
-            Padding = new Padding(0, 4, 12, 0),
-            Margin = new Padding(0)
-        };
-
-        _titleLabel = new LabelControl
-        {
-            Text = "SOUNDBOARD  (12 PAD)",
-            AutoSizeMode = LabelAutoSizeMode.Horizontal,
-            Margin = new Padding(0, 4, 14, 0)
-        };
-        _titleLabel.Appearance.Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold);
-        _titleLabel.Appearance.Options.UseFont = true;
-
-        _favoritesLegendLabel = new LabelControl
-        {
-            Text = "MOBİL FAVORİLER:  ▲ F1   ■ F2   ★ F3",
-            AutoSizeMode = LabelAutoSizeMode.Horizontal,
-            Padding = new Padding(11, 4, 11, 4),
-            Margin = new Padding(0, 1, 10, 0)
-        };
-        _favoritesLegendLabel.Appearance.Font = new Font("Consolas", 8f, FontStyle.Bold);
-        _favoritesLegendLabel.Appearance.Options.UseFont = true;
-
-        leftHeaderStack.Controls.Add(_titleLabel);
-        leftHeaderStack.Controls.Add(_favoritesLegendLabel);
-
-        var panicFont = new Font("Segoe UI Semibold", 8.25f, FontStyle.Bold);
-        const string panicCaption = "TÜMÜNÜ DURDUR (ESC)";
-        _panicStopButton = new SimpleButton
+        _editModePill = new LabelControl
         {
             Dock = DockStyle.Right,
-            Width = Math.Max(208, TextRenderer.MeasureText(panicCaption, panicFont).Width + 52),
-            Text = panicCaption,
-            ImageOptions =
-            {
-                ImageToTextAlignment = ImageAlignToText.LeftCenter,
-                ImageToTextIndent = 8,
-                SvgImageSize = new Size(16, 16)
-            }
+            Text = "DÜZENLEME MODU",
+            Visible = false,
+            AutoSizeMode = LabelAutoSizeMode.Horizontal,
+            Padding = new Padding(10, 5, 10, 5),
+            Margin = new Padding(6, 0, 0, 0)
         };
-        _panicStopButton.Appearance.Font = panicFont;
-        _panicStopButton.Appearance.Options.UseFont = true;
-        _panicStopButton.Click += async (_, _) => await StopAllAsync();
-
-        topHeaderRow.Controls.Add(leftHeaderStack);
-        topHeaderRow.Controls.Add(_panicStopButton);
+        _editModePill.Appearance.Font = new Font("Consolas", 8f, FontStyle.Bold);
+        _editModePill.Appearance.TextOptions.HotkeyPrefix = HKeyPrefix.None;
+        _editModePill.Appearance.Options.UseFont = true;
+        _editModePill.Appearance.Options.UseTextOptions = true;
 
         _filterFlow = new FlowLayoutPanel
         {
-            Dock = DockStyle.Top,
-            Height = 38,
+            Dock = DockStyle.Fill,
             WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight,
-            Padding = new Padding(0, 6, 0, 2),
+            Padding = new Padding(0, 1, 0, 0),
             Margin = new Padding(0),
             AutoScroll = false
         };
 
         _headerPanel.Controls.Add(_filterFlow);
-        _headerPanel.Controls.Add(topHeaderRow);
+        _headerPanel.Controls.Add(_editModePill);
 
         // 2. GridControl + TileView with HTML & CSS Template
         _gridControl = new GridControl
@@ -208,15 +194,19 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         _gridControl.DragLeave += OnGridDragLeave;
         _gridControl.DragDrop += OnGridDragDrop;
 
+        // 3. 90ms live waveform animation timer (started only when >= 1 pad plays)
+        _waveTimer = new System.Windows.Forms.Timer { Interval = 90 };
+        _waveTimer.Tick += OnWaveTimerTick;
+
         // 3. Right-click PopupMenu
         _barManager = new BarManager { Form = this };
         _slotPopupMenu = new PopupMenu(_barManager);
 
-        _menuAssignItem = new BarButtonItem(_barManager, "Ses Ata / Düzenle...");
-        _menuPlayStopItem = new BarButtonItem(_barManager, "Çal / Durdur");
-        _menuToggleDuckingItem = new BarButtonItem(_barManager, "Ducking Aç / Kapa");
-        _menuToggleLoopItem = new BarButtonItem(_barManager, "Döngü (Loop) Aç / Kapa");
-        _menuClearSlotItem = new BarButtonItem(_barManager, "Slotu Temizle");
+        _menuAssignItem = new BarButtonItem(_barManager, StudioLocalizationManager.TM("soundboard.menu.assign"));
+        _menuPlayStopItem = new BarButtonItem(_barManager, StudioLocalizationManager.TM("soundboard.menu.play_stop"));
+        _menuToggleDuckingItem = new BarButtonItem(_barManager, StudioLocalizationManager.TM("soundboard.menu.ducking_toggle"));
+        _menuToggleLoopItem = new BarButtonItem(_barManager, StudioLocalizationManager.TM("soundboard.menu.loop_toggle"));
+        _menuClearSlotItem = new BarButtonItem(_barManager, StudioLocalizationManager.TM("soundboard.menu.clear"));
 
         _menuAssignItem.ItemClick += async (_, _) =>
         {
@@ -284,9 +274,9 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         _tileView.OptionsTiles.Orientation = Orientation.Vertical;
         _tileView.OptionsTiles.ColumnCount = GridColumns;
         _tileView.OptionsTiles.IndentBetweenItems = TileGap;
-        _tileView.OptionsTiles.Padding = new Padding(OuterPadding, 6, OuterPadding, OuterPadding);
+        _tileView.OptionsTiles.Padding = new Padding(OuterPadding, 4, OuterPadding, OuterPadding);
         _tileView.OptionsTiles.ItemPadding = new Padding(0);
-        _tileView.OptionsTiles.ItemSize = new Size(210, 156);
+        _tileView.OptionsTiles.ItemSize = new Size(256, 98);
         _tileView.OptionsTiles.ScrollMode = TileControlScrollMode.ScrollBar;
         _tileView.OptionsTiles.HighlightFocusedTileStyle = HighlightFocusedTileStyle.None;
         _tileView.OptionsTiles.ItemBorderVisibility = TileItemBorderVisibility.Never;
@@ -314,7 +304,16 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
 
     private DevExpress.Utils.Html.HtmlTemplate GetOrCreatePadTemplate(SoundboardPadViewModel pad)
     {
-        var key = $"{_palette.Mode}|{_palette.AccentHex}|{pad.StripColorHex}|{pad.StateClass}|{pad.FavClass}|{pad.BadgeClass}|{pad.ProgressClass}|{pad.ProgressPercent}";
+        // Playing pads animate 11 waveform bars + progress every 90ms; return a fresh lightweight template
+        // without caching unbounded animation frames.
+        if (pad.IsPlaying)
+        {
+            return new DevExpress.Utils.Html.HtmlTemplate(
+                BuildPadHtmlForState(pad),
+                BuildPadCssForState(_palette, pad));
+        }
+
+        var key = $"{_palette.Mode}|{_palette.AccentHex}|{pad.StripColorHex}|{pad.StateClass}|{pad.IsAssigned}|{pad.ActionIconClass}";
         if (_htmlTemplateCache.TryGetValue(key, out var cached))
         {
             return cached;
@@ -327,74 +326,112 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         return template;
     }
 
-    private static string BuildPadHtmlForState(SoundboardPadViewModel pad) => $$"""
-        <div class="pad {{pad.StateClass}}">
-          <div class="strip-wrap">
-            <div class="strip"></div>
-          </div>
-          <div class="pad-inner">
-            <div class="top-row">
-              <div class="slot-left">
-                <span class="slot-code">${SlotCode}</span>
-                <span class="{{pad.FavClass}}">${FavoriteSymbol}</span>
+    private static string BuildPadHtmlForState(SoundboardPadViewModel pad)
+    {
+        var topRightHtml = pad.IsPlaying
+            ? """
+              <div class="wave">
+                <div class="wb wb1"></div>
+                <div class="wb wb2"></div>
+                <div class="wb wb3"></div>
+                <div class="wb wb4"></div>
+                <div class="wb wb5"></div>
+                <div class="wb wb6"></div>
+                <div class="wb wb7"></div>
+                <div class="wb wb8"></div>
+                <div class="wb wb9"></div>
+                <div class="wb wb10"></div>
+                <div class="wb wb11"></div>
               </div>
-              <span class="hotkey-pill">${HotkeyChord}</span>
+              """
+            : pad.IsAssigned
+                ? """
+                  <div class="cat-tag">
+                    <div class="cat-dot"></div>
+                    <span class="cat-name">${CategoryName}</span>
+                  </div>
+                  """
+                : """<span class="empty-plus">+</span>""";
+
+        return $$"""
+            <div class="pad {{pad.StateClass}}">
+              <div class="pad-inner">
+                <div class="top-row">
+                  <span class="hotkey-pill">${KeycapText}</span>
+                  {{topRightHtml}}
+                </div>
+                <div class="bottom-row">
+                  <div class="pad-title">${Title}</div>
+                  <div class="bottom-right">
+                    <span class="duration">${DurationText}</span>
+                    <span class="{{pad.ActionIconClass}}">${ActionIconGlyph}</span>
+                  </div>
+                </div>
+              </div>
+              <div class="progress-rail">
+                <div class="progress-track {{pad.ProgressTrackClass}}">
+                  <div class="progress-bar {{pad.ProgressClass}}"></div>
+                </div>
+              </div>
             </div>
-            <div class="center-block">
-              <div class="pad-title">${Title}</div>
-              <div class="pad-sub">${CategoryName}</div>
-            </div>
-            <div class="bottom-row">
-              <span class="duration">${DurationText}</span>
-              <span class="{{pad.BadgeClass}}">${StatusBadges}</span>
-            </div>
-          </div>
-          <div class="progress-rail">
-            <div class="progress-track {{pad.ProgressTrackClass}}">
-              <div class="progress-bar {{pad.ProgressClass}}"></div>
-            </div>
-          </div>
-        </div>
-        """;
+            """;
+    }
 
     private string BuildPadCssForState(StudioPalette p, SoundboardPadViewModel pad)
     {
         var baseCss = BuildTileCssStyles(p);
-        var stripColor = pad.StripColorHex;
-        var progWidth = pad.IsPlaying ? Math.Clamp(pad.ProgressPercent, 6, 100) : 0;
-        var extra = $$"""
+        var catDotColor = pad.StripColorHex;
+        var progWidth = pad.IsPlaying ? Math.Clamp(pad.ProgressPercent, 0, 100) : 0;
 
-            .strip {
-              background-color: {{stripColor}};
+        if (!pad.IsPlaying)
+        {
+            return baseCss + $$"""
+
+                .cat-dot {
+                  background-color: {{catDotColor}};
+                }
+                """;
+        }
+
+        return baseCss + $$"""
+
+            .cat-dot {
+              background-color: {{catDotColor}};
             }
+            .wb1 { height: {{pad.Wave1}}px; }
+            .wb2 { height: {{pad.Wave2}}px; }
+            .wb3 { height: {{pad.Wave3}}px; }
+            .wb4 { height: {{pad.Wave4}}px; }
+            .wb5 { height: {{pad.Wave5}}px; }
+            .wb6 { height: {{pad.Wave6}}px; }
+            .wb7 { height: {{pad.Wave7}}px; }
+            .wb8 { height: {{pad.Wave8}}px; }
+            .wb9 { height: {{pad.Wave9}}px; }
+            .wb10 { height: {{pad.Wave10}}px; }
+            .wb11 { height: {{pad.Wave11}}px; }
             .progress-bar.progress-active {
               width: {{progWidth}}%;
               background-color: {{p.AccentHex}};
             }
             """;
-        return baseCss + extra;
     }
 
     private static string BuildTileHtmlTemplate() => """
         <div class="pad ${StateClass}">
-          <div class="strip-wrap">
-            <div class="strip ${StripClass}"></div>
-          </div>
           <div class="pad-inner">
             <div class="top-row">
-              <div class="slot-left">
-                <span class="slot-code">${SlotCode}</span>
-                <span class="${FavClass}">${FavoriteSymbol}</span>
+              <span class="hotkey-pill">${KeycapText}</span>
+              <div class="cat-tag">
+                <div class="cat-dot"></div>
+                <span class="cat-name">${CategoryName}</span>
               </div>
-              <span class="hotkey-pill">${HotkeyChord}</span>
-            </div>
-            <div class="center-block">
-              <div class="pad-title">${Title}</div>
-              <div class="pad-sub">${CategoryName}</div>
             </div>
             <div class="bottom-row">
-              <span class="duration">${DurationText}</span>
-              <span class="${BadgeClass}">${StatusBadges}</span>
+              <div class="pad-title">${Title}</div>
+              <div class="bottom-right">
+                <span class="duration">${DurationText}</span>
+                <span class="${ActionIconClass}">${ActionIconGlyph}</span>
+              </div>
             </div>
           </div>
           <div class="progress-rail">
@@ -410,31 +447,18 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         var playingBg = StudioPaletteTokens.ToHex(p.AccentSurfaceTint(0.24));
         var playingHoverBg = StudioPaletteTokens.ToHex(p.AccentSurfaceTint(0.30));
         var playingPressBg = StudioPaletteTokens.ToHex(p.AccentSurfaceTint(0.38));
+        var playingKeycapBg = StudioPaletteTokens.ToHex(p.AccentSurfaceTint(0.28));
         var emptyBg = StudioPaletteTokens.ToHex(StudioPaletteTokens.Blend(p.Background, p.Surface, 0.55));
         var hoverBg = StudioPaletteTokens.ToHex(p.Surface2);
         var pressBg = StudioPaletteTokens.ToHex(StudioPaletteTokens.Blend(p.Accent, p.Surface3, 0.14));
         var hoverBorder = StudioPaletteTokens.ToHex(StudioPaletteTokens.Blend(p.Accent, p.BorderStrong, 0.25));
         var focusPlayingBorder = StudioPaletteTokens.ToHex(StudioPaletteTokens.Blend(p.Text, p.Accent, 0.45));
         var keycapBg = StudioPaletteTokens.ToHex(p.Surface3);
-        var favBg = StudioPaletteTokens.ToHex(p.AccentSurfaceTint(0.22));
-        var badgeBg = StudioPaletteTokens.ToHex(StudioPaletteTokens.Blend(p.Amber, p.Surface2, 0.22));
         var dragBg = StudioPaletteTokens.ToHex(p.AccentSurfaceTint(0.32));
         var progressTrackBg = StudioPaletteTokens.ToHex(StudioPaletteTokens.Blend(p.Accent, p.Surface2, 0.16));
 
         var padRadius = StudioShapeTokens.PadCornerRadiusPx;
-        var stripHeight = StudioShapeTokens.PadStripHeightPx;
-        var stripRadius = StudioShapeTokens.PadStripCornerRadiusPx;
-        var stripInset = StudioShapeTokens.PadStripHorizontalInsetPx;
-        var progressHeight = StudioShapeTokens.PadProgressHeightPx;
-        var progressRadius = StudioShapeTokens.PadProgressCornerRadiusPx;
         var pillRadius = StudioShapeTokens.PadPillCornerRadiusPx;
-        var badgeRadius = StudioShapeTokens.PadBadgeCornerRadiusPx;
-
-        var catRules = new System.Text.StringBuilder();
-        foreach (var cat in _categories)
-        {
-            catRules.AppendLine($".strip.strip-cat-{cat.Id} {{ background-color: {cat.ColorHex}; }}");
-        }
 
         return $$"""
             .pad {
@@ -506,112 +530,72 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
             .pad.dimmed:hover {
               border-color: {{p.BorderStrongHex}};
             }
-            .strip-wrap {
-              display: flex;
-              flex-direction: row;
-              padding: 8px {{stripInset}}px 0px {{stripInset}}px;
-            }
-            .strip {
-              flex-grow: 1;
-              height: {{stripHeight}}px;
-              border-radius: {{stripRadius}}px;
-              background-color: {{p.AccentHex}};
-            }
-            .strip.strip-empty {
-              background-color: {{p.BorderHex}};
-            }
-            .strip.strip-dimmed {
-              background-color: {{p.BorderStrongHex}};
-            }
-            .strip.strip-accent {
-              background-color: {{p.AccentHex}};
-            }
-            {{catRules}}
             .pad-inner {
               display: flex;
               flex-direction: column;
               justify-content: space-between;
               flex-grow: 1;
-              padding: 8px {{stripInset}}px 7px {{stripInset}}px;
+              padding: 9px 12px 7px 12px;
             }
             .top-row {
               display: flex;
               flex-direction: row;
               justify-content: space-between;
               align-items: center;
-            }
-            .slot-left {
-              display: flex;
-              flex-direction: row;
-              align-items: center;
-            }
-            .slot-code {
-              font-family: 'Consolas';
-              font-size: 11px;
-              font-weight: bold;
-              color: {{p.MutedHex}};
-              margin-right: 6px;
-            }
-            .pad.playing .slot-code {
-              color: {{p.AccentHex}};
-            }
-            .fav-pill {
-              font-size: 11px;
-              font-weight: bold;
-              color: {{p.AccentHex}};
-              background-color: {{favBg}};
-              border-radius: {{pillRadius}}px;
-              padding: 1px 6px;
-            }
-            .fav-hidden {
-              display: none;
+              min-height: 22px;
             }
             .hotkey-pill {
               font-family: 'Consolas';
-              font-size: 10px;
+              font-size: 10.5px;
               font-weight: bold;
               color: {{p.SecondaryHex}};
               background-color: {{keycapBg}};
               border: 1px solid {{p.BorderStrongHex}};
               border-radius: {{pillRadius}}px;
-              padding: 2px 7px;
+              padding: 2px 8px;
             }
             .pad.playing .hotkey-pill {
               color: {{p.AccentHex}};
+              background-color: {{playingKeycapBg}};
               border-color: {{p.AccentHex}};
             }
-            .center-block {
+            .wave {
               display: flex;
-              flex-direction: column;
-              justify-content: center;
-              padding-top: 4px;
-              padding-bottom: 4px;
+              flex-direction: row;
+              align-items: center;
+              justify-content: flex-end;
+              height: 22px;
             }
-            .pad-title {
-              font-size: 13.5px;
-              font-weight: bold;
-              color: {{p.TextHex}};
-              white-space: normal;
-              overflow: hidden;
-              text-overflow: ellipsis;
+            .wb {
+              width: 3px;
+              min-height: 4px;
+              border-radius: 2px;
+              background-color: {{p.AccentHex}};
+              margin-left: 2px;
             }
-            .pad.empty .pad-title {
-              font-size: 12px;
-              font-weight: normal;
-              color: {{p.MutedHex}};
+            .cat-tag {
+              display: flex;
+              flex-direction: row;
+              align-items: center;
             }
-            .pad.dimmed .pad-title {
-              color: {{p.MutedHex}};
+            .cat-dot {
+              width: 7px;
+              height: 7px;
+              border-radius: 4px;
+              background-color: {{p.AccentHex}};
+              margin-right: 5px;
             }
-            .pad-sub {
-              font-size: 10.5px;
-              color: {{p.SecondaryHex}};
-              margin-top: 3px;
-              overflow: hidden;
-              text-overflow: ellipsis;
-            }
-            .pad.empty .pad-sub {
+            .cat-name {
               font-size: 10px;
+              color: {{p.MutedHex}};
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+            .empty-plus {
+              font-family: 'Consolas';
+              font-size: 13px;
+              font-weight: bold;
               color: {{p.MutedHex}};
             }
             .bottom-row {
@@ -619,37 +603,68 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
               flex-direction: row;
               justify-content: space-between;
               align-items: center;
+              margin-top: 6px;
+            }
+            .pad-title {
+              flex-grow: 1;
+              font-size: 14.5px;
+              font-weight: bold;
+              color: {{p.TextHex}};
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+              margin-right: 8px;
+            }
+            .pad.empty .pad-title {
+              font-size: 12.5px;
+              font-weight: normal;
+              color: {{p.MutedHex}};
+            }
+            .pad.dimmed .pad-title {
+              color: {{p.MutedHex}};
+            }
+            .bottom-right {
+              display: flex;
+              flex-direction: row;
+              align-items: center;
+              flex-shrink: 0;
             }
             .duration {
               font-family: 'Consolas';
-              font-size: 10px;
+              font-size: 10.5px;
               color: {{p.MutedHex}};
+              margin-right: 7px;
             }
             .pad.playing .duration {
               color: {{p.AccentHex}};
               font-weight: bold;
             }
-            .meta-badge {
-              font-family: 'Consolas';
-              font-size: 9px;
+            .action-icon {
+              font-size: 10.5px;
               font-weight: bold;
-              color: {{p.AmberHex}};
-              background-color: {{badgeBg}};
-              border-radius: {{badgeRadius}}px;
-              padding: 1px 6px;
             }
-            .meta-hidden {
+            .action-play {
+              color: {{p.MutedHex}};
+            }
+            .pad:hover .action-play {
+              color: {{p.TextHex}};
+            }
+            .action-stop {
+              color: {{p.AccentHex}};
+              font-size: 12px;
+            }
+            .action-hidden {
               display: none;
             }
             .progress-rail {
               display: flex;
               flex-direction: row;
-              padding: 0px {{stripInset}}px 8px {{stripInset}}px;
+              height: 3px;
+              padding: 0px;
             }
             .progress-track {
               flex-grow: 1;
-              height: {{progressHeight}}px;
-              border-radius: {{progressRadius}}px;
+              height: 3px;
               background-color: transparent;
               overflow: hidden;
             }
@@ -657,8 +672,7 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
               background-color: {{progressTrackBg}};
             }
             .progress-bar {
-              height: {{progressHeight}}px;
-              border-radius: {{progressRadius}}px;
+              height: 3px;
               background-color: {{p.AccentHex}};
             }
             .progress-bar.progress-idle {
@@ -719,6 +733,7 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         }
 
         RecalculateTileSize();
+        EnsureWaveTimerState();
         SoundboardChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -735,7 +750,7 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
     public async Task EditSelectedSlotAsync()
     {
         var slotNum = _selectedSlotNumber ?? 1;
-        await OpenSlotAssignDialogAsync(slotNum);
+        await OpenSlotAssignDialogAsync(slotNum, allowSlotPicker: true);
     }
 
     public async Task AssignTrackToSlotWithDialogAsync(AudioTrack track)
@@ -783,6 +798,7 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
                     _focusedSlotNumber == pad.SlotNumber);
             }
 
+            EnsureWaveTimerState();
             _tileView.RefreshData();
             _notifications.ShowWarning("Tüm Sesler Durduruldu", "Aktif soundboard oynatmaları kesildi.");
         }
@@ -790,6 +806,26 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         {
             _notifications.ShowError("Durdurma Hatası", ex.Message);
         }
+    }
+
+    public void ApplyLanguage()
+    {
+        UpdateEditModeVisuals();
+
+        _menuAssignItem.Caption = StudioLocalizationManager.TM("soundboard.menu.assign");
+        _menuPlayStopItem.Caption = StudioLocalizationManager.TM("soundboard.menu.play_stop");
+        _menuToggleDuckingItem.Caption = StudioLocalizationManager.TM("soundboard.menu.ducking_toggle");
+        _menuToggleLoopItem.Caption = StudioLocalizationManager.TM("soundboard.menu.loop_toggle");
+        _menuClearSlotItem.Caption = StudioLocalizationManager.TM("soundboard.menu.clear");
+
+        RebuildCategoryFilterPills();
+
+        foreach (var pad in _pads)
+        {
+            pad.RefreshLocalizedStrings();
+        }
+
+        _tileView.RefreshData();
     }
 
     public void ApplyTheme(StudioPalette palette)
@@ -807,22 +843,7 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         }
         _filterFlow.BackColor = _palette.Background;
 
-        _titleLabel.Appearance.ForeColor = _palette.Text;
-        _titleLabel.Appearance.Options.UseForeColor = true;
-
-        StudioThemeManager.StylePillLabel(
-            _favoritesLegendLabel,
-            _palette.AccentSurfaceTint(0.16),
-            _palette.Accent,
-            StudioPaletteTokens.Blend(_palette.Accent, _palette.Border, 0.35),
-            StudioShapeTokens.PillCornerRadiusPx);
-
-        StudioThemeManager.StyleButton(
-            _panicStopButton,
-            _palette,
-            isDanger: true,
-            cornerRadiusLogicalPx: StudioShapeTokens.ProminentButtonCornerRadiusPx);
-        _panicStopButton.ImageOptions.SvgImage = StudioSvgIcons.Get("panic", Color.White);
+        UpdateEditModeVisuals();
 
         _gridControl.BackColor = _palette.Background;
         _tileView.Appearance.EmptySpace.BackColor = _palette.Background;
@@ -867,7 +888,7 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
             _filterButtons.Clear();
             _filterFlow.Controls.Clear();
 
-            AddFilterPill("Tümü", null);
+            AddFilterPill(StudioLocalizationManager.T("soundboard.filter_all"), null);
             foreach (var cat in _categories.Take(5))
             {
                 AddFilterPill(cat.Name, cat.Id);
@@ -938,10 +959,10 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         }
 
         var availW = _gridControl.ClientSize.Width - (OuterPadding * 2) - 4;
-        var availH = _gridControl.ClientSize.Height - 24;
+        var availH = _gridControl.ClientSize.Height - (OuterPadding + 8);
 
-        var tileW = Math.Max(148, (availW - (TileGap * (GridColumns - 1))) / GridColumns);
-        var tileH = Math.Max(110, (availH - (TileGap * (GridRows - 1))) / GridRows);
+        var tileW = Math.Max(180, (availW - (TileGap * (GridColumns - 1))) / GridColumns);
+        var tileH = Math.Max(72, (availH - (TileGap * (GridRows - 1))) / GridRows);
 
         var target = new Size(tileW, tileH);
         if (_tileView.OptionsTiles.ItemSize != target)
@@ -1028,7 +1049,7 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         e.SuppressKeyPress = true;
         _selectedSlotNumber = pad.SlotNumber;
 
-        if (!pad.IsAssigned)
+        if (_isEditMode || !pad.IsAssigned)
         {
             await OpenSlotAssignDialogAsync(pad.SlotNumber);
             return;
@@ -1052,7 +1073,7 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
 
         _selectedSlotNumber = pad.SlotNumber;
 
-        if (!pad.IsAssigned)
+        if (_isEditMode || !pad.IsAssigned)
         {
             await OpenSlotAssignDialogAsync(pad.SlotNumber);
             return;
@@ -1084,11 +1105,17 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         _selectedSlotNumber = pad.SlotNumber;
 
         _menuPlayStopItem.Enabled = pad.IsAssigned;
-        _menuPlayStopItem.Caption = pad.IsPlaying ? "Durdur" : "Çal";
+        _menuPlayStopItem.Caption = pad.IsPlaying
+            ? StudioLocalizationManager.TM("soundboard.menu.stop")
+            : StudioLocalizationManager.TM("soundboard.menu.play");
         _menuToggleDuckingItem.Enabled = pad.IsAssigned;
-        _menuToggleDuckingItem.Caption = pad.Slot.TriggersDucking ? "Ducking Kapat" : "Ducking Aç";
+        _menuToggleDuckingItem.Caption = pad.Slot.TriggersDucking
+            ? StudioLocalizationManager.TM("soundboard.menu.ducking_off")
+            : StudioLocalizationManager.TM("soundboard.menu.ducking_on");
         _menuToggleLoopItem.Enabled = pad.IsAssigned;
-        _menuToggleLoopItem.Caption = pad.Slot.Loop ? "Döngüyü (Loop) Kapat" : "Döngü (Loop) Aç";
+        _menuToggleLoopItem.Caption = pad.Slot.Loop
+            ? StudioLocalizationManager.TM("soundboard.menu.loop_off")
+            : StudioLocalizationManager.TM("soundboard.menu.loop_on");
         _menuClearSlotItem.Enabled = pad.IsAssigned;
 
         _slotPopupMenu.ShowPopup(_gridControl.PointToScreen(e.Location));
@@ -1119,6 +1146,7 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
                     _selectedCategoryFilterId,
                     _dragHoverSlotNumber == slotNumber,
                     _focusedSlotNumber == slotNumber);
+                EnsureWaveTimerState();
                 RefreshPadRow(slotNumber);
             }
             else
@@ -1126,11 +1154,13 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
                 await _soundboardService.TriggerSlotAsync(slotNumber);
                 pad.UpdatePlayback(
                     true,
-                    10,
+                    2,
                     _palette,
                     _selectedCategoryFilterId,
                     _dragHoverSlotNumber == slotNumber,
                     _focusedSlotNumber == slotNumber);
+                pad.AdvanceAnimation(_waveTick);
+                EnsureWaveTimerState();
                 RefreshPadRow(slotNumber);
                 SoundboardChanged?.Invoke(this, EventArgs.Empty);
             }
@@ -1141,25 +1171,33 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         }
     }
 
-    private async Task OpenSlotAssignDialogAsync(int slotNumber, SoundboardSlot? prefilledSlot = null)
+    private async Task OpenSlotAssignDialogAsync(int slotNumber, SoundboardSlot? prefilledSlot = null, bool allowSlotPicker = false)
     {
         try
         {
+            IReadOnlyList<SoundboardSlot>? allSlots = allowSlotPicker
+                ? await _soundboardService.GetAllSlotsAsync()
+                : null;
+
             var slot = prefilledSlot
+                ?? allSlots?.FirstOrDefault(s => s.SlotNumber == slotNumber)
                 ?? await _soundboardService.GetSlotByNumberAsync(slotNumber)
                 ?? new SoundboardSlot { SlotNumber = slotNumber, HotkeyChord = $"F{slotNumber}" };
 
             var tracks = await _trackService.GetAllAsync();
-            using var dialog = new SlotAssignDialog(slot, tracks, _palette);
+            using var dialog = new SlotAssignDialog(slot, tracks, _palette, allSlots);
             if (dialog.ShowDialog(FindForm()) != DialogResult.OK)
             {
                 return;
             }
 
+            var targetSlotNumber = dialog.SelectedSlotNumber;
+            _selectedSlotNumber = targetSlotNumber;
+
             if (dialog.SelectedTrackId.HasValue)
             {
                 var updated = await _soundboardService.AssignTrackAsync(
-                    slotNumber,
+                    targetSlotNumber,
                     dialog.SelectedTrackId.Value,
                     overwrite: true,
                     customLabel: dialog.CustomLabel);
@@ -1173,11 +1211,11 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
                 await RefreshDataAsync();
                 _notifications.ShowSuccess(
                     "Slot Güncellendi",
-                    $"Slot {slotNumber:00} ({updated.HotkeyChord}) → {updated.DisplayLabel}");
+                    $"Slot {targetSlotNumber:00} ({updated.HotkeyChord}) → {updated.DisplayLabel}");
             }
             else
             {
-                await ClearSlotAsync(slotNumber);
+                await ClearSlotAsync(targetSlotNumber);
             }
         }
         catch (Exception ex)
@@ -1371,7 +1409,7 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
                 }
 
                 var percent = state.IsPlaying
-                    ? Math.Clamp((int)Math.Round(state.ProgressRatio * 100f), 4, 100)
+                    ? Math.Clamp((int)Math.Round(state.ProgressRatio * 100f), 0, 100)
                     : 0;
 
                 pad.UpdatePlayback(
@@ -1380,13 +1418,57 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
                     _palette,
                     _selectedCategoryFilterId,
                     _dragHoverSlotNumber == state.SlotNumber,
-                    _focusedSlotNumber == state.SlotNumber);
+                    _focusedSlotNumber == state.SlotNumber,
+                    fromEngine: true);
+                EnsureWaveTimerState();
                 RefreshPadRow(state.SlotNumber);
             }));
         }
         catch
         {
             // Ignore during shutdown.
+        }
+    }
+
+    private void EnsureWaveTimerState()
+    {
+        var anyPlaying = _pads.Any(p => p.IsPlaying);
+        if (anyPlaying && !_waveTimer.Enabled)
+        {
+            _waveTimer.Start();
+        }
+        else if (!anyPlaying && _waveTimer.Enabled)
+        {
+            _waveTimer.Stop();
+        }
+    }
+
+    private void OnWaveTimerTick(object? sender, EventArgs e)
+    {
+        if (IsDisposed)
+        {
+            _waveTimer.Stop();
+            return;
+        }
+
+        _waveTick++;
+        var anyPlaying = false;
+
+        foreach (var pad in _pads)
+        {
+            if (!pad.IsPlaying)
+            {
+                continue;
+            }
+
+            anyPlaying = true;
+            pad.AdvanceAnimation(_waveTick);
+            RefreshPadRow(pad.SlotNumber);
+        }
+
+        if (!anyPlaying)
+        {
+            _waveTimer.Stop();
         }
     }
 
@@ -1403,6 +1485,9 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
     {
         if (disposing)
         {
+            _waveTimer.Stop();
+            _waveTimer.Tick -= OnWaveTimerTick;
+            _waveTimer.Dispose();
             _audioEngine.SlotStateChanged -= OnEngineSlotUpdated;
             _audioEngine.SlotProgressChanged -= OnEngineSlotUpdated;
             _slotPopupMenu.Dispose();
@@ -1413,7 +1498,8 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
     }
 
     /// <summary>
-    /// Data-bound view model representing one Stream Deck tile in <see cref="TileView"/>.
+    /// Data-bound view model representing one horizontal card tile in <see cref="TileView"/>
+    /// with 11-bar live animated waveform heights and smooth playback progress.
     /// </summary>
     public sealed class SoundboardPadViewModel : INotifyPropertyChanged
     {
@@ -1422,8 +1508,25 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         private string _stripColorHex = "#26262C";
         private string _progressTrackClass = "track-idle";
         private string _progressClass = "progress-idle";
+        private string _actionIconClass = "action-hidden";
+        private string _actionIconGlyph = string.Empty;
         private int _progressPercent;
         private bool _isPlaying;
+        private DateTime _playStartedUtc;
+        private double _durationSeconds;
+        private bool _hasEngineProgress;
+
+        private int _wave1 = 6;
+        private int _wave2 = 10;
+        private int _wave3 = 16;
+        private int _wave4 = 12;
+        private int _wave5 = 18;
+        private int _wave6 = 14;
+        private int _wave7 = 20;
+        private int _wave8 = 13;
+        private int _wave9 = 17;
+        private int _wave10 = 9;
+        private int _wave11 = 6;
 
         public SoundboardSlot Slot { get; private set; } = new();
         public int SlotNumber { get; private set; }
@@ -1433,12 +1536,37 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         public string CategoryColorHex { get; private set; } = "#10B981";
         public int? CategoryId { get; private set; }
         public string HotkeyChord { get; private set; } = "F1";
+        public string KeycapText { get; private set; } = "F1";
         public string DurationText { get; private set; } = string.Empty;
         public string FavoriteSymbol { get; private set; } = string.Empty;
         public string FavClass { get; private set; } = "fav-hidden";
         public string StatusBadges { get; private set; } = string.Empty;
         public string BadgeClass { get; private set; } = "meta-hidden";
         public bool IsAssigned { get; private set; }
+
+        public int Wave1 { get => _wave1; private set { _wave1 = value; OnPropertyChanged(); } }
+        public int Wave2 { get => _wave2; private set { _wave2 = value; OnPropertyChanged(); } }
+        public int Wave3 { get => _wave3; private set { _wave3 = value; OnPropertyChanged(); } }
+        public int Wave4 { get => _wave4; private set { _wave4 = value; OnPropertyChanged(); } }
+        public int Wave5 { get => _wave5; private set { _wave5 = value; OnPropertyChanged(); } }
+        public int Wave6 { get => _wave6; private set { _wave6 = value; OnPropertyChanged(); } }
+        public int Wave7 { get => _wave7; private set { _wave7 = value; OnPropertyChanged(); } }
+        public int Wave8 { get => _wave8; private set { _wave8 = value; OnPropertyChanged(); } }
+        public int Wave9 { get => _wave9; private set { _wave9 = value; OnPropertyChanged(); } }
+        public int Wave10 { get => _wave10; private set { _wave10 = value; OnPropertyChanged(); } }
+        public int Wave11 { get => _wave11; private set { _wave11 = value; OnPropertyChanged(); } }
+
+        public string ActionIconClass
+        {
+            get => _actionIconClass;
+            private set { _actionIconClass = value; OnPropertyChanged(); }
+        }
+
+        public string ActionIconGlyph
+        {
+            get => _actionIconGlyph;
+            private set { _actionIconGlyph = value; OnPropertyChanged(); }
+        }
 
         public bool IsPlaying
         {
@@ -1506,6 +1634,9 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
                 _ => string.Empty
             };
 
+            var hotkey = string.IsNullOrWhiteSpace(slot.HotkeyChord) ? $"F{slot.SlotNumber}" : slot.HotkeyChord;
+            var keycap = string.IsNullOrEmpty(favSymbol) ? hotkey : $"{favSymbol} {hotkey}";
+
             var badges = new List<string>(2);
             if (isAssigned && slot.TriggersDucking)
             {
@@ -1519,7 +1650,7 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
 
             var durationText = isAssigned && track is not null
                 ? FormatDuration(track.DurationSeconds)
-                : "Sürükle / Tıkla";
+                : string.Empty;
 
             var vm = new SoundboardPadViewModel
             {
@@ -1527,22 +1658,42 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
                 SlotNumber = slot.SlotNumber,
                 SlotCode = $"{slot.SlotNumber:00}",
                 IsAssigned = isAssigned,
-                Title = isAssigned ? slot.DisplayLabel : "Boş Slot",
+                Title = isAssigned ? slot.DisplayLabel : StudioLocalizationManager.T("soundboard.empty_title"),
                 CategoryName = isAssigned
-                    ? (track?.Category?.Name ?? "Genel")
-                    : "Ses atamak için sürükle veya sağ tıkla",
+                    ? (track?.Category?.Name ?? StudioLocalizationManager.T("common.general"))
+                    : StudioLocalizationManager.T("soundboard.empty_subtitle"),
                 CategoryColorHex = categoryColor,
                 CategoryId = track?.CategoryId,
-                HotkeyChord = string.IsNullOrWhiteSpace(slot.HotkeyChord) ? $"F{slot.SlotNumber}" : slot.HotkeyChord,
+                HotkeyChord = hotkey,
+                KeycapText = keycap,
                 DurationText = durationText,
+                _durationSeconds = track?.DurationSeconds ?? 0,
                 FavoriteSymbol = favSymbol,
                 FavClass = string.IsNullOrEmpty(favSymbol) ? "fav-hidden" : "fav-pill",
                 StatusBadges = string.Join(" · ", badges),
                 BadgeClass = badges.Count > 0 ? "meta-badge" : "meta-hidden"
             };
 
-            vm.UpdatePlayback(isPlaying, isPlaying ? 12 : 0, palette, activeCategoryFilterId, isDragHover, isFocused);
+            vm.UpdatePlayback(isPlaying, isPlaying ? 2 : 0, palette, activeCategoryFilterId, isDragHover, isFocused);
             return vm;
+        }
+
+        public void RefreshLocalizedStrings()
+        {
+            if (!IsAssigned)
+            {
+                Title = StudioLocalizationManager.T("soundboard.empty_title");
+                CategoryName = StudioLocalizationManager.T("soundboard.empty_subtitle");
+                DurationText = string.Empty;
+            }
+            else if (Slot.AudioTrack?.Category is null)
+            {
+                CategoryName = StudioLocalizationManager.T("common.general");
+            }
+
+            OnPropertyChanged(nameof(Title));
+            OnPropertyChanged(nameof(CategoryName));
+            OnPropertyChanged(nameof(DurationText));
         }
 
         public void UpdatePlayback(
@@ -1551,13 +1702,99 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
             StudioPalette palette,
             int? activeCategoryFilterId,
             bool isDragHover,
-            bool isFocused = false)
+            bool isFocused = false,
+            bool fromEngine = false)
         {
+            var wasPlaying = _isPlaying;
             IsPlaying = isPlaying;
-            ProgressPercent = isPlaying ? Math.Clamp(progressPercent, 0, 100) : 0;
+
+            if (isPlaying)
+            {
+                if (!wasPlaying)
+                {
+                    _playStartedUtc = DateTime.UtcNow;
+                    _hasEngineProgress = false;
+                }
+
+                if (fromEngine && progressPercent > 0)
+                {
+                    _hasEngineProgress = true;
+                    ProgressPercent = Math.Clamp(progressPercent, 0, 100);
+                }
+                else if (!_hasEngineProgress)
+                {
+                    ProgressPercent = Math.Clamp(progressPercent, 0, 100);
+                }
+            }
+            else
+            {
+                _hasEngineProgress = false;
+                ProgressPercent = 0;
+            }
+
             ProgressTrackClass = isPlaying ? "track-active" : "track-idle";
             ProgressClass = isPlaying ? "progress-active" : "progress-idle";
+
+            if (!IsAssigned)
+            {
+                ActionIconClass = "action-hidden";
+                ActionIconGlyph = string.Empty;
+            }
+            else if (isPlaying)
+            {
+                ActionIconClass = "action-icon action-stop";
+                ActionIconGlyph = "■";
+            }
+            else
+            {
+                ActionIconClass = "action-icon action-play";
+                ActionIconGlyph = "▶";
+            }
+
             ReapplyVisualState(palette, activeCategoryFilterId, isDragHover, isFocused);
+        }
+
+        public void AdvanceAnimation(int tick)
+        {
+            if (!_isPlaying)
+            {
+                return;
+            }
+
+            var phase = (tick * 0.42) + (SlotNumber * 0.77);
+            Wave1 = ComputeBarHeight(0, phase);
+            Wave2 = ComputeBarHeight(1, phase);
+            Wave3 = ComputeBarHeight(2, phase);
+            Wave4 = ComputeBarHeight(3, phase);
+            Wave5 = ComputeBarHeight(4, phase);
+            Wave6 = ComputeBarHeight(5, phase);
+            Wave7 = ComputeBarHeight(6, phase);
+            Wave8 = ComputeBarHeight(7, phase);
+            Wave9 = ComputeBarHeight(8, phase);
+            Wave10 = ComputeBarHeight(9, phase);
+            Wave11 = ComputeBarHeight(10, phase);
+
+            // Smoothly advance progress between engine callbacks when duration is known
+            if (!_hasEngineProgress && _durationSeconds > 0.1)
+            {
+                var elapsed = (DateTime.UtcNow - _playStartedUtc).TotalSeconds;
+                var pct = (int)Math.Clamp(Math.Round((elapsed / _durationSeconds) * 100.0), 0, 100);
+                if (pct != _progressPercent)
+                {
+                    ProgressPercent = pct;
+                }
+            }
+        }
+
+        private static int ComputeBarHeight(int barIndex, double phase)
+        {
+            // Center-weighted organic spectrum envelope (4px .. 20px)
+            var envelope = Math.Sin(Math.PI * (barIndex + 1) / 12.0);
+            var primary = 0.5 + 0.5 * Math.Sin((phase * 1.15) + (barIndex * 0.72));
+            var harmonic = 0.5 + 0.5 * Math.Cos((phase * 1.85) - (barIndex * 1.18));
+            var energy = (primary * 0.62) + (harmonic * 0.38);
+            var height = 4.0 + (16.0 * (0.28 + 0.72 * envelope) * energy);
+            return Math.Clamp((int)Math.Round(height), 4, 20);
         }
 
         public void ReapplyVisualState(
@@ -1608,13 +1845,12 @@ public sealed class SoundboardPanelControl : XtraUserControl, IStudioThemeAware
         {
             if (seconds <= 0)
             {
-                return "0:00";
+                return "00:00";
             }
 
-            var ts = TimeSpan.FromSeconds(seconds);
-            return ts.TotalMinutes >= 1
-                ? $"{(int)ts.TotalMinutes}:{ts.Seconds:00}"
-                : $"0:{Math.Max(1, (int)Math.Round(ts.TotalSeconds)):00}";
+            var totalSeconds = Math.Max(1, (int)Math.Round(seconds));
+            var ts = TimeSpan.FromSeconds(totalSeconds);
+            return $"{(int)ts.TotalMinutes:00}:{ts.Seconds:00}";
         }
 
         private void OnPropertyChanged([CallerMemberName] string? name = null) =>

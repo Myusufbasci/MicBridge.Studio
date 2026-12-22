@@ -20,10 +20,13 @@ namespace MicBridge.UI.Dialogs;
 /// </summary>
 public sealed class SlotAssignDialog : XtraForm
 {
-    private readonly SoundboardSlot _slot;
+    private SoundboardSlot _slot;
+    private readonly IReadOnlyList<SoundboardSlot>? _allSlots;
     private readonly IReadOnlyList<AudioTrack> _tracks;
     private readonly StudioPalette _palette;
 
+    private LabelControl _headerLabel = null!;
+    private LookUpEdit? _slotSelector;
     private SearchLookUpEdit _trackLookup = null!;
     private TextEdit _labelEdit = null!;
     private TrackBarControl _volumeSlider = null!;
@@ -31,7 +34,9 @@ public sealed class SlotAssignDialog : XtraForm
     private ToggleSwitch _duckingSwitch = null!;
     private ToggleSwitch _loopSwitch = null!;
     private ComboBoxEdit _hotkeyCombo = null!;
+    private bool _switchingSlot;
 
+    public int SelectedSlotNumber { get; private set; }
     public int? SelectedTrackId { get; private set; }
     public string? CustomLabel { get; private set; }
     public float SlotVolume { get; private set; }
@@ -39,12 +44,18 @@ public sealed class SlotAssignDialog : XtraForm
     public bool Loop { get; private set; }
     public string HotkeyChord { get; private set; } = string.Empty;
 
-    public SlotAssignDialog(SoundboardSlot slot, IReadOnlyList<AudioTrack> tracks, StudioPalette palette)
+    public SlotAssignDialog(
+        SoundboardSlot slot,
+        IReadOnlyList<AudioTrack> tracks,
+        StudioPalette palette,
+        IReadOnlyList<SoundboardSlot>? allSlots = null)
     {
         _slot = slot ?? throw new ArgumentNullException(nameof(slot));
         _tracks = tracks ?? throw new ArgumentNullException(nameof(tracks));
         _palette = palette ?? StudioThemeManager.CurrentPalette;
+        _allSlots = allSlots is { Count: > 0 } ? allSlots : null;
 
+        SelectedSlotNumber = slot.SlotNumber;
         SelectedTrackId = slot.AudioTrackId;
         CustomLabel = slot.CustomLabel;
         SlotVolume = slot.Volume;
@@ -58,13 +69,14 @@ public sealed class SlotAssignDialog : XtraForm
 
     private void BuildLayout()
     {
+        var hasSlotPicker = _allSlots is not null;
         Text = $"Slot #{_slot.SlotNumber} Ayarları ({_slot.HotkeyChord})";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(520, 430);
+        ClientSize = new Size(520, hasSlotPicker ? 476 : 436);
         BackColor = _palette.Background;
         ForeColor = _palette.Text;
 
@@ -73,25 +85,31 @@ public sealed class SlotAssignDialog : XtraForm
             Dock = DockStyle.Fill,
             Padding = new Padding(20, 16, 20, 16),
             ColumnCount = 2,
-            RowCount = 8,
+            RowCount = hasSlotPicker ? 9 : 8,
             BackColor = _palette.Background
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42)); // Header
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40)); // Header
+        if (hasSlotPicker)
+        {
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44)); // Slot picker
+        }
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44)); // Track lookup
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44)); // Custom label
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52)); // Volume
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 54)); // Volume
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40)); // Ducking
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40)); // Loop
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44)); // Hotkey
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // Footer buttons
 
+        var row = 0;
+
         // Header
-        var headerLabel = new LabelControl
+        _headerLabel = new LabelControl
         {
-            Text = $"Soundboard Slot #{_slot.SlotNumber} — Ses & Davranış Yapılandırması",
+            Text = $"Slot #{_slot.SlotNumber} Ayarları",
             AutoSizeMode = LabelAutoSizeMode.None,
             Dock = DockStyle.Fill,
             Appearance =
@@ -101,11 +119,66 @@ public sealed class SlotAssignDialog : XtraForm
                 TextOptions = { VAlignment = VertAlignment.Center }
             }
         };
-        root.Controls.Add(headerLabel, 0, 0);
-        root.SetColumnSpan(headerLabel, 2);
+        root.Controls.Add(_headerLabel, 0, row);
+        root.SetColumnSpan(_headerLabel, 2);
+        row++;
 
-        // Row 1: Track Lookup
-        root.Controls.Add(CreateFieldLabel("Atanacak Ses"), 0, 1);
+        // Optional Slot Picker (so user can edit any slot 1-12 without playing a pad first)
+        if (hasSlotPicker)
+        {
+            root.Controls.Add(CreateFieldLabel("Slot Seçimi"), 0, row);
+            var slotRow = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent, Padding = new Padding(0, 4, 0, 4) };
+            _slotSelector = new LookUpEdit { Dock = DockStyle.Fill };
+            var slotItems = _allSlots!
+                .OrderBy(s => s.SlotNumber)
+                .Select(s =>
+                {
+                    var label = string.IsNullOrWhiteSpace(s.CustomLabel)
+                        ? (s.AudioTrack?.Title ?? "Boş Slot")
+                        : s.CustomLabel;
+                    return new SlotChoiceRow(s.SlotNumber, $"Slot {s.SlotNumber:00} (F{s.SlotNumber}) — {label}", s);
+                })
+                .ToList();
+            _slotSelector.Properties.DataSource = slotItems;
+            _slotSelector.Properties.DisplayMember = nameof(SlotChoiceRow.Display);
+            _slotSelector.Properties.ValueMember = nameof(SlotChoiceRow.SlotNumber);
+            _slotSelector.Properties.Columns.Clear();
+            _slotSelector.Properties.Columns.Add(new LookUpColumnInfo(nameof(SlotChoiceRow.Display)));
+            _slotSelector.Properties.ShowHeader = false;
+            _slotSelector.Properties.ShowFooter = false;
+            _slotSelector.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
+            _slotSelector.Properties.DropDownRows = 12;
+            StudioThemeManager.StyleEditor(_slotSelector, _palette);
+            _slotSelector.EditValue = _slot.SlotNumber;
+            _slotSelector.EditValueChanged += (_, _) =>
+            {
+                if (_switchingSlot || _slotSelector.EditValue is not int chosenNum)
+                {
+                    return;
+                }
+                var chosen = _allSlots!.FirstOrDefault(s => s.SlotNumber == chosenNum);
+                if (chosen is not null)
+                {
+                    _switchingSlot = true;
+                    try
+                    {
+                        _slot = chosen;
+                        SelectedSlotNumber = chosen.SlotNumber;
+                        PopulateValues();
+                    }
+                    finally
+                    {
+                        _switchingSlot = false;
+                    }
+                }
+            };
+            slotRow.Controls.Add(_slotSelector);
+            root.Controls.Add(slotRow, 1, row);
+            row++;
+        }
+
+        // Track Lookup
+        root.Controls.Add(CreateFieldLabel("Atanacak Ses"), 0, row);
 
         var trackRow = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent, Padding = new Padding(0, 4, 0, 4) };
         _trackLookup = new SearchLookUpEdit { Dock = DockStyle.Fill };
@@ -137,20 +210,22 @@ public sealed class SlotAssignDialog : XtraForm
         _trackLookup.Properties.DataSource = lookupData;
 
         trackRow.Controls.Add(_trackLookup);
-        root.Controls.Add(trackRow, 1, 1);
+        root.Controls.Add(trackRow, 1, row);
+        row++;
 
-        // Row 2: Custom Label
-        root.Controls.Add(CreateFieldLabel("Özel Etiket"), 0, 2);
+        // Custom Label
+        root.Controls.Add(CreateFieldLabel("Özel Etiket"), 0, row);
         var labelPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent, Padding = new Padding(0, 4, 0, 4) };
         _labelEdit = new TextEdit { Dock = DockStyle.Fill };
         _labelEdit.Properties.NullValuePrompt = "Boş bırakılırsa ses başlığı kullanılır...";
         _labelEdit.Properties.MaxLength = 60;
         StudioThemeManager.StyleEditor(_labelEdit, _palette);
         labelPanel.Controls.Add(_labelEdit);
-        root.Controls.Add(labelPanel, 1, 2);
+        root.Controls.Add(labelPanel, 1, row);
+        row++;
 
-        // Row 3: Slot Volume
-        root.Controls.Add(CreateFieldLabel("Slot Ses Seviyesi"), 0, 3);
+        // Slot Volume
+        root.Controls.Add(CreateFieldLabel("Slot Ses Seviyesi"), 0, row);
         var volPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -168,7 +243,7 @@ public sealed class SlotAssignDialog : XtraForm
         };
         _volumeSlider.Properties.Minimum = 0;
         _volumeSlider.Properties.Maximum = 100;
-        _volumeSlider.Properties.TickFrequency = 10;
+        _volumeSlider.Properties.TickStyle = TickStyle.None;
         _volumeSlider.Properties.ShowLabels = false;
         StudioThemeManager.StyleTrackBar(_volumeSlider, _palette, _palette.Background);
         _volumeSlider.EditValueChanged += (_, _) => UpdateVolumeLabel();
@@ -187,26 +262,29 @@ public sealed class SlotAssignDialog : XtraForm
 
         volPanel.Controls.Add(_volumeSlider, 0, 0);
         volPanel.Controls.Add(_volumeValueLabel, 1, 0);
-        root.Controls.Add(volPanel, 1, 3);
+        root.Controls.Add(volPanel, 1, row);
+        row++;
 
-        // Row 4: Triggers Ducking
-        root.Controls.Add(CreateFieldLabel("Mikrofon Ducking"), 0, 4);
+        // Triggers Ducking
+        root.Controls.Add(CreateFieldLabel("Mikrofon Ducking"), 0, row);
         _duckingSwitch = new ToggleSwitch { Dock = DockStyle.Left, Width = 170 };
         _duckingSwitch.Properties.OnText = "Aktif (Mikrofonu Kıs)";
         _duckingSwitch.Properties.OffText = "Kapalı";
         StudioThemeManager.StyleToggleSwitch(_duckingSwitch, _palette, _palette.Background);
-        root.Controls.Add(_duckingSwitch, 1, 4);
+        root.Controls.Add(_duckingSwitch, 1, row);
+        row++;
 
-        // Row 5: Loop
-        root.Controls.Add(CreateFieldLabel("Döngü (Loop)"), 0, 5);
+        // Loop
+        root.Controls.Add(CreateFieldLabel("Döngü (Loop)"), 0, row);
         _loopSwitch = new ToggleSwitch { Dock = DockStyle.Left, Width = 170 };
         _loopSwitch.Properties.OnText = "Sürekli Çal";
         _loopSwitch.Properties.OffText = "Tek Seferlik";
         StudioThemeManager.StyleToggleSwitch(_loopSwitch, _palette, _palette.Background);
-        root.Controls.Add(_loopSwitch, 1, 5);
+        root.Controls.Add(_loopSwitch, 1, row);
+        row++;
 
-        // Row 6: Hotkey
-        root.Controls.Add(CreateFieldLabel("Klavye Kısayolu"), 0, 6);
+        // Hotkey
+        root.Controls.Add(CreateFieldLabel("Klavye Kısayolu"), 0, row);
         var hotkeyPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent, Padding = new Padding(0, 4, 0, 4) };
         _hotkeyCombo = new ComboBoxEdit { Dock = DockStyle.Fill };
         _hotkeyCombo.Properties.TextEditStyle = TextEditStyles.Standard;
@@ -220,9 +298,10 @@ public sealed class SlotAssignDialog : XtraForm
         }
         StudioThemeManager.StyleEditor(_hotkeyCombo, _palette);
         hotkeyPanel.Controls.Add(_hotkeyCombo);
-        root.Controls.Add(hotkeyPanel, 1, 6);
+        root.Controls.Add(hotkeyPanel, 1, row);
+        row++;
 
-        // Row 7: Footer Buttons
+        // Footer Buttons
         var footer = new FlowLayoutPanel
         {
             Dock = DockStyle.Bottom,
@@ -258,7 +337,7 @@ public sealed class SlotAssignDialog : XtraForm
 
         var footerHolder = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
         footerHolder.Controls.Add(footer);
-        root.Controls.Add(footerHolder, 0, 7);
+        root.Controls.Add(footerHolder, 0, row);
         root.SetColumnSpan(footerHolder, 2);
 
         AcceptButton = btnSave;
@@ -268,6 +347,8 @@ public sealed class SlotAssignDialog : XtraForm
 
     private void PopulateValues()
     {
+        Text = $"Slot #{_slot.SlotNumber} Ayarları ({(string.IsNullOrWhiteSpace(_slot.HotkeyChord) ? $"F{_slot.SlotNumber}" : _slot.HotkeyChord)})";
+        _headerLabel.Text = $"Slot #{_slot.SlotNumber} Ayarları";
         _trackLookup.EditValue = _slot.AudioTrackId;
         _labelEdit.Text = _slot.CustomLabel ?? string.Empty;
         _volumeSlider.Value = (int)Math.Round(Math.Clamp(_slot.Volume, 0f, 1f) * 100f);
@@ -284,6 +365,7 @@ public sealed class SlotAssignDialog : XtraForm
 
     private void CommitAndClose()
     {
+        SelectedSlotNumber = _slot.SlotNumber;
         SelectedTrackId = _trackLookup.EditValue is int id ? id : null;
         CustomLabel = string.IsNullOrWhiteSpace(_labelEdit.Text) ? null : _labelEdit.Text.Trim();
         SlotVolume = Math.Clamp(_volumeSlider.Value / 100f, 0f, 1f);
@@ -312,6 +394,8 @@ public sealed class SlotAssignDialog : XtraForm
             }
         };
     }
+
+    private sealed record SlotChoiceRow(int SlotNumber, string Display, SoundboardSlot Slot);
 
     private sealed class TrackLookupRow
     {
