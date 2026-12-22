@@ -4,25 +4,27 @@
 
 ---
 
-### **[Üniversite / Fakülte / Bölüm]**
-### **Nesne Tabanlı Programlama (2. Sınıf) — Dönem Projesi**
+### **Fırat Üniversitesi / Teknoloji Fakültesi / Yazılım Mühendisliği Bölümü**
+### **YMH219 — Nesne Tabanlı Programlama (2. Sınıf) — Dönem Projesi**
 
 # **MicBridge Studio**
-### *C# & DevExpress Akıllı Ses Kartı, Soundboard ve Ses Efekti Yönetim Sistemi*
+### *Akıllı Ses Kartı, Soundboard ve Ses Kütüphanesi Yönetim Sistemi*
 
 ---
 
 | Bilgi Alanı | Değer |
 |---|---|
-| **Proje Adı** | MicBridge Studio — C# & DevExpress Akıllı Ses Kartı, Soundboard ve Ses Efekti Yönetim Sistemi |
-| **Ders** | Nesne Tabanlı Programlama (2. Sınıf) |
+| **Proje Adı** | Akıllı Ses Kartı, Soundboard ve Ses Kütüphanesi Yönetim Sistemi (`MicBridge Studio`) |
+| **Ders** | YMH219 — Nesne Tabanlı Programlama (2. Sınıf) |
+| **Proje Yürütücüleri** | Dr. Öğr. Üyesi V. Cem BAYDOĞAN · Arş. Gör. Beyzanur DURMUŞ |
 | **Dönem** | 2026–2027 Güz Dönemi |
 | **Proje Türü** | Bireysel Dönem Projesi |
-| **Geliştirici** | [Ad Soyad] |
-| **Öğrenci Numarası** | [Öğrenci Numarası] |
-| **Üniversite / Fakülte / Bölüm** | [Üniversite / Fakülte / Bölüm] |
+| **Geliştirici** | Muhammet Yusuf Başçı |
+| **Öğrenci Numarası** | 235541023 |
+| **Üniversite / Fakülte / Bölüm** | Fırat Üniversitesi / Teknoloji Fakültesi / Yazılım Mühendisliği Bölümü |
 | **Teslim Tarihi** | Aralık 2026 |
-| **GitHub Deposu** | [https://github.com/Myusufbasci/MicBridge.Studio](https://github.com/Myusufbasci/MicBridge.Studio) (`MicBridge.Studio/`) |
+| **Resmî Rapor (Word / PDF)** | `docs/MicBridge_Studio_Final_Raporu.docx` · `docs/MicBridge_Studio_Final_Raporu.pdf` |
+| **GitHub Deposu** | [https://github.com/Myusufbasci/MicBridge.Studio](https://github.com/Myusufbasci/MicBridge.Studio) |
 
 ---
 
@@ -73,9 +75,9 @@ Uygulama modern .NET 8 ekosistemi üzerinde, tüm NuGet paket sürümleri sabitl
 | **Masaüstü Arayüz (Zorunlu)** | DevExpress WinForms (`DevExpress.Win`, `DevExpress.Win.Charts`, `DevExpress.Win.Reporting`, `DevExpress.Images`) | 26.1.6 | `RibbonControl`, `GridControl`, HTML/CSS `TileView`, `DockManager`, `NavigationFrame`, `XtraReport`, `ChartControl`, `AlertControl`, `OverlayForm`, özel `WXI` `SvgPalette` |
 | **Veritabanı & ORM (Zorunlu)** | SQLite + Entity Framework Core (`Microsoft.EntityFrameworkCore.Sqlite`, `Microsoft.EntityFrameworkCore.Design`) | 8.0.33 | Code-First ilişkisel veritabanı (5 tablo), Fluent API kısıtları, Generic Repository ve Unit of Work |
 | **Ses Motoru & DSP** | NAudio | 2.2.1 | WASAPI / `WaveOutEvent` çıkışı, `WaveInEvent` mikrofon yakalama, 48 kHz `MixingSampleProvider`, `WdlResamplingSampleProvider`, `BiQuadFilter` 3-bant EQ |
-| **Yapay Zeka (Zorunlu)** | Google Gemini REST API (`HttpClient`, `System.Text.Json`) | `gemini-4-hydrogen` (`thinkingLevel: "LOW"`) | Doğal dille DSP preset üretimi, anlamsal ses arama, otomatik kategori ve etiket önerisi |
+| **Yapay Zeka (Zorunlu)** | Google Gemini REST API (`HttpClient`, `System.Text.Json`) | `gemini-4-helium` (`LOW`) / `gemini-3.8-flash-tts` | Doğal dille DSP profil üretimi, anlamsal ses arama, toplu otomatik etiketleme ve gerçek `.wav` seslendirme (TTS) üretimi |
 | **Bağımlılık Enjeksiyonu & Yapılandırma** | `Microsoft.Extensions.DependencyInjection`, `Microsoft.Extensions.Configuration.Json` | 8.0.1 | Constructor DI, yaşam döngüsü yönetimi, katmanlı `appsettings.json` / `appsettings.local.json` / ortam değişkeni okuma |
-| **Birim ve Entegrasyon Testleri** | xUnit, `Microsoft.NET.Test.Sdk`, `xunit.runner.visualstudio` | `2.9.3` / `17.11.1` / `2.8.2` | 21/21 otomatik test (`CoreSmokeTests`, `DataAccessTests`, `BusinessTests`) |
+| **Birim ve Entegrasyon Testleri** | xUnit, `Microsoft.NET.Test.Sdk`, `xunit.runner.visualstudio` | `2.9.3` / `17.11.1` / `2.8.2` | 44 otomatik test (`CoreSmokeTests`, `DataAccessTests`, `BusinessTests`, `LocalizationTests`) |
 | **Sürüm Kontrolü** | Git & GitHub | — | Aşamalı commit geçmişi, gizli anahtar ve veritabanını koruyan `.gitignore` |
 
 > **Veritabanı Seçim Notu:** Dönem projesi yönergesinde Microsoft Access açıkça yasaklandığından, tek dosyada yüksek güvenilirlik, sıfır dış sunucu kurulumu ve tam ilişkisel bütünlük sunan **SQLite + Entity Framework Core Code-First** mimarisi tercih edilmiştir. Veritabanı dosyası (`%LOCALAPPDATA%\MicBridgeStudio\micbridge.db`) ilk çalıştırmada otomatik oluşturulur ve `.gitignore` ile depodan hariç tutulur.
