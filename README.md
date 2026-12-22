@@ -12,14 +12,12 @@
 ## Temel Özellikler
 
 - **Arşiv Bölünmüş Çalışma Alanı (`SplitContainerControl`):** Sol dar ikon menüsü (orijinal yeşil MicBridge logosu), üstte kompakt canlı kontrol şeridi ve ortada yan yana **2×6 yatay pad'li Soundboard** ile tam **Ses Kütüphanesi**; tek tıkla açılır **Canlı Mikser** paneli.
-- **12 Slotlu (`2×6`, `F1`–`F12`) Canlı Soundboard:** DevExpress `GridControl` + HTML/CSS şablonlu `TileView` üzerinde çalan pad'de **11 çubuklu canlı ses dalgası animasyonu** ve ilerleme çubuğu, `ESC` ile acil durdurma, ses çaldırmadan düzenleme sağlayan **Düzenleme Modu**, sürükle-bırak atama ve ilk 3 slot için Mobil Favori simgeleri (`▲ F1`, `■ F2`, `★ F3`).
-- **Gerçek Zamanlı NAudio Mikser & DSP Zinciri:** 48 kHz stereo float `MixingSampleProvider` (`WdlResamplingSampleProvider`), **VB-Audio Virtual Cable / VoiceMeeter** yönlendirmesi, bypass edilebilir **Noise Gate + 3-bant BiQuad EQ**, her zaman aktif **Mic Gain + Smooth Ducking + Soft Limiter**, 24 segmentli LED VU metreler ve **Mikrofon Aç / Kapa Bildirim Sesi** ataması.
-- **Yapay Zeka Ses Stüdyosu (4 Özellik):** `gemini-4-helium` (`LOW`) + `gemini-3.8-flash-tts` (otomatik yedek model zincirli):
-  1. Doğal dilden **Mikrofon DSP Ses Profili Üretimi** (6 parametreli JSON → veritabanı + canlı motor)
-  2. Doğal dille kütüphanede **Akıllı Ses Arama**
-  3. Onay kutulu çoklu seçimle **Toplu Otomatik Etiketleme** + satır içi etiket düzenleme / silme
-  4. **Yapay Zeka Ses Üretici (TTS):** Metin + ses karakteri (`Puck`, `Kore`, `Charon`, `Fenrir`, `Aoede`) ile 2–3 saniyede gerçek `.wav` seslendirme üretip Kütüphane'ye ve Soundboard slotuna ekleme.
-- **Sistem Tepsisi & Global Overlay (`Ctrl+Alt+M`):** Sağ alt Windows sistem tepsisi (`NotifyIcon`), herhangi bir uygulamanın üzerinde açılan `Ctrl+Alt+M` kısayolu ve `Üstte Tut` sabitleme.
+- **12 Slotlu (`2×6`, `F1`–`F12`) Canlı Soundboard:** DevExpress `GridControl` + HTML/CSS şablonlu `TileView` üzerinde çalan pad'de **11 çubuklu canlı ses dalgası animasyonu** ve ilerleme çubuğu, `ESC` ile acil durdurma, seçili olmayan kategorileri soluklaştırıp kilitleyen kategori filtreleri, ses çaldırmadan düzenleme sağlayan **Düzenleme Modu**, sürükle-bırak atama ve ilk 3 slot için Mobil Favori simgeleri (`▲ F1`, `■ F2`, `★ F3`).
+- **Gerçek Zamanlı NAudio Mikser & DSP Zinciri:** 48 kHz stereo float `MixingSampleProvider` (`WdlResamplingSampleProvider`), **VB-Audio Virtual Cable / VoiceMeeter** yönlendirmesi, bypass edilebilir **Mikrofon DSP (Noise Gate + 3-bant BiQuad EQ)**, her zaman aktif **Mic Gain + Smooth Ducking + Soft Limiter**, 24 segmentli LED VU metreler ve **Mikrofon Aç / Kapa Bildirim Sesi** ataması.
+- **Yapay Zeka Ses Stüdyosu (2 Ana Araç):** `gemini-4-helium` (`LOW`) + `gemini-3.8-flash-tts` (otomatik yedek model zincirli):
+  1. **Toplu Otomatik Etiketleme:** Onay kutulu çoklu seçimle tek seferde birden fazla sese kategori ve etiket önerme, satır içi düzenleme ve istenmeyen etiket/satırları silme.
+  2. **Yapay Zeka Ses Üretici (TTS):** Metin + ses karakteri (`Puck`, `Kore`, `Charon`, `Fenrir`, `Aoede`) ile 2–3 saniyede gerçek `.wav` seslendirme üretip ön dinleme, Kütüphane'ye kaydetme ve doğrudan Soundboard slotuna atama.
+- **Sistem Tepsisi & Global Overlay (`Ctrl+Alt+M`):** Sağ alt Windows sistem tepsisi (`NotifyIcon`) ve herhangi bir uygulamanın üzerinde açılan `Ctrl+Alt+M` kısayolu.
 - **20 Dil, Çift Tema & 6 Hazır Vurgu Rengi:** Arapça RTL dahil 20 dil anlık geçiş, Obsidian Koyu / Yumuşak Krem / Sistem temaları ve WCAG ≥ 4.5:1 kontrast korumalı 6 vurgu rengi.
 - **Otomatik İlk Kurulum & Test Kapsamı:** İlk açılışta `DbInitializer` + `SampleAudioGenerator` ile 4 kategori, 9 WAV efekt, 12 slot, 4 ses profili ve 6 aktivite kaydı oluşturulur; 44 adet otomatik xUnit testi (`CoreSmokeTests`, `DataAccessTests`, `BusinessTests`, `LocalizationTests`) bulunur.
 
