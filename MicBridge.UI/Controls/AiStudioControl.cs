@@ -47,6 +47,9 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware, IStudioLangua
     // Header
     private PanelControl _headerPanel = null!;
     private LabelControl _headerTitle = null!;
+    private SimpleButton _btnTabTags = null!;
+    private SimpleButton _btnTabVoiceGen = null!;
+    private int _activeAiTabIndex;
     private XtraTabControl _tabControl = null!;
     private XtraTabPage _tabPreset = null!;
     private XtraTabPage _tabSearch = null!;
@@ -185,17 +188,53 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware, IStudioLangua
             }
         };
 
+        var tabSwitcherFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            Padding = new Padding(0, 1, 0, 0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent
+        };
+
+        _btnTabTags = new SimpleButton
+        {
+            Text = "Otomatik Etiketleme",
+            Width = 164,
+            Height = 32,
+            Margin = new Padding(0, 0, 8, 0)
+        };
+        _btnTabTags.Appearance.Font = new Font("Segoe UI Semibold", 8.75f, FontStyle.Bold);
+        _btnTabTags.Appearance.Options.UseFont = true;
+        _btnTabTags.Click += (_, _) => SwitchAiTab(0);
+
+        _btnTabVoiceGen = new SimpleButton
+        {
+            Text = "Ses Üretici",
+            Width = 128,
+            Height = 32,
+            Margin = new Padding(0)
+        };
+        _btnTabVoiceGen.Appearance.Font = new Font("Segoe UI Semibold", 8.75f, FontStyle.Bold);
+        _btnTabVoiceGen.Appearance.Options.UseFont = true;
+        _btnTabVoiceGen.Click += (_, _) => SwitchAiTab(1);
+
+        tabSwitcherFlow.Controls.Add(_btnTabTags);
+        tabSwitcherFlow.Controls.Add(_btnTabVoiceGen);
+
+        _headerPanel.Controls.Add(tabSwitcherFlow);
         _headerPanel.Controls.Add(_headerTitle);
 
         var spacer = new Panel { Dock = DockStyle.Top, Height = 6, BackColor = Color.Transparent };
 
-        // 3-Tab AI Workspace
+        // 2-Tab AI Workspace (Otomatik Etiketleme + Ses Üretici; native sharp headers hidden in favor of always-rounded pills)
         _tabControl = new XtraTabControl
         {
-            Dock = DockStyle.Fill
+            Dock = DockStyle.Fill,
+            ShowTabHeader = DefaultBoolean.False
         };
-        _tabControl.AppearancePage.Header.Font = new Font("Segoe UI Semibold", 9.25f, FontStyle.Bold);
-        _tabControl.AppearancePage.Header.Options.UseFont = true;
 
         _tabPreset = new XtraTabPage();
         BuildPresetGeneratorTab(_tabPreset);
@@ -209,7 +248,9 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware, IStudioLangua
         _tabVoiceGen = new XtraTabPage { Text = "Ses Üretici" };
         BuildVoiceGeneratorTab(_tabVoiceGen);
 
-        _tabControl.TabPages.AddRange(new[] { _tabPreset, _tabSearch, _tabTags, _tabVoiceGen });
+        _tabControl.TabPages.AddRange(new[] { _tabTags, _tabVoiceGen });
+        _activeAiTabIndex = 0;
+        _tabControl.SelectedTabPageIndex = 0;
 
         Controls.Add(_tabControl);
         Controls.Add(spacer);
@@ -1782,9 +1823,44 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware, IStudioLangua
     }
 
 
+    private void SwitchAiTab(int index)
+    {
+        if (index < 0 || index >= _tabControl.TabPages.Count)
+        {
+            return;
+        }
+
+        _activeAiTabIndex = index;
+        _tabControl.SelectedTabPageIndex = index;
+        StyleAiTabButtons();
+    }
+
+    private void StyleAiTabButtons()
+    {
+        if (_btnTabTags is null || _btnTabVoiceGen is null)
+        {
+            return;
+        }
+
+        StudioThemeManager.StyleButton(
+            _btnTabTags,
+            _palette,
+            isPrimary: _activeAiTabIndex == 0,
+            cornerRadiusLogicalPx: StudioShapeTokens.PillCornerRadiusPx);
+        StudioThemeManager.StyleButton(
+            _btnTabVoiceGen,
+            _palette,
+            isPrimary: _activeAiTabIndex == 1,
+            cornerRadiusLogicalPx: StudioShapeTokens.PillCornerRadiusPx);
+    }
+
     public void ApplyLanguage()
     {
         _headerTitle.Text = StudioLocalizationManager.T("ai.title");
+        _btnTabTags.Text = StudioLocalizationManager.EscapeMnemonic(StudioLocalizationManager.T("ai.tab.tags"));
+        _btnTabTags.Width = Math.Max(150, TextRenderer.MeasureText(_btnTabTags.Text, _btnTabTags.Appearance.Font).Width + 32);
+        _btnTabVoiceGen.Text = "Ses Üretici";
+        _btnTabVoiceGen.Width = Math.Max(120, TextRenderer.MeasureText(_btnTabVoiceGen.Text, _btnTabVoiceGen.Appearance.Font).Width + 32);
 
         _tabPreset.Text = StudioLocalizationManager.TM("ai.tab.preset");
         _tabSearch.Text = StudioLocalizationManager.TM("ai.tab.search");
@@ -1877,6 +1953,7 @@ public class AiStudioControl : XtraUserControl, IStudioThemeAware, IStudioLangua
         _headerTitle.Appearance.Options.UseForeColor = true;
 
         StudioThemeManager.StyleTabControl(_tabControl, _palette);
+        StyleAiTabButtons();
 
         StudioThemeManager.StylePanelCard(_presetInputCard, _palette);
         StudioThemeManager.StylePanelCard(_presetResultCard, _palette);

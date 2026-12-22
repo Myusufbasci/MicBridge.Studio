@@ -322,14 +322,12 @@ public sealed class MainStudioRibbonForm : BaseStudioForm
         _railBottomPanel = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = 96,
+            Height = 52,
             Padding = new Padding(8, 4, 9, 10)
         };
 
         _railPinBtn = CreateRailUtilityButton("Üstte Tut", "pin");
-        _railPinBtn.ToolTip = "Pencereyi diğer uygulamaların üzerinde sabitler (Kısayol: Ctrl+Alt+M)";
-        _railPinBtn.Dock = DockStyle.Top;
-        _railPinBtn.Click += (_, _) => SetOverlayAlwaysOnTop(!_overlayAlwaysOnTop);
+        _railPinBtn.Visible = false;
 
         _railThemeBtn = CreateRailUtilityButton("Tema", "sun");
         _railThemeBtn.ToolTip = "Koyu / Yumuşak Krem temaları arasında geçiş yap";
@@ -337,7 +335,6 @@ public sealed class MainStudioRibbonForm : BaseStudioForm
         _railThemeBtn.Click += (_, _) => ToggleThemeMode();
 
         _railBottomPanel.Controls.Add(_railThemeBtn);
-        _railBottomPanel.Controls.Add(_railPinBtn);
 
         _leftRailPanel.Controls.Add(_railNavStack);
         _leftRailPanel.Controls.Add(_brandPanel);
